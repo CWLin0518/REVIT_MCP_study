@@ -2,8 +2,8 @@
 name: rfa-family-authoring
 description: "用 rfa_* 工具在族群編輯器中建立參數化族群的 SOP：前置條件、建立順序（類型→參數→參考平面→尺寸標籤→形體→對齊鎖定→撓曲測試）、四種形體（擠出/融合/掃掠/參考線掃掠）的座標約定、參數化管件配方，以及實測確認行不通的路線；另含以 rfa_import_cad 匯入 SAT／3DM／DWG 作為非參數化幾何。觸發：族群建模、RFA 建模、參數化族群、族群編輯器、rfa_create_extrusion、參考線掃掠、Rhino 轉族群、rfa_import_cad、SAT 匯入族群。"
 metadata:
-  version: "1.16"
-  updated: "2026-11-18"
+  version: "1.17"
+  updated: "2026-11-28"
   created: "2026-11-10"
   references:
     - "Revit API: FamilyItemFactory (NewExtrusion / NewBlend / NewSweep / NewReferencePlane / NewDimension / NewAlignment)"
@@ -491,3 +491,70 @@ metadata:
 2. 哪些形體綁了哪些參數。
 3. 撓曲測試用了哪兩組值、結果是否跟著變。
 4. 所有 warnings（不要省略）。
+5. 第 10 節獨立驗證的總判定與每一項結果（含 `INDETERMINATE` 的項目與原因）。
+
+---
+
+## 10. 新族群的獨立驗證（Independent Verification）
+
+> 2026-11-28 新增。目的：族群「建得出來」不等於「建得對」。建模的人最容易沿用自己的假設（例如以為天花面在 Z=0），所以由另一個沒有參與建模的 subagent 從工具重新讀取、與原圖比對，並檢查元件和主體的關係。
+
+### 10.1 何時執行、由誰執行
+
+- **每一個新族群**（`rfa_new_family` 起建）在回報完成之前都要驗證；每一輪修正之後**再驗證一次**。以 6.4 修改既有族群時也照做。
+- 由 `.claude/agents/rfa-family-verifier.md` 定義的 subagent 執行（`subagent_type: "rfa-family-verifier"`）。**不要用 fork**：fork 會繼承建模時的對話與假設，失去獨立性。
+- 驗證者是唯讀的：工具清單裡沒有任何會改動 Revit／Rhino 的工具。撓曲測試、放置實例等寫入動作仍由建模者執行，驗證者只讀結果。
+- 驗證期間建模者不要同時呼叫 Revit 工具，等驗證結果回來再動作。
+- 交給驗證者的說明（brief）必須自己寫完整，因為它看不到這段對話（依 `CLAUDE.md` Subagent Delegation Boundaries）：族群名稱／路徑、預期類別與主體、是否刻意嵌入主體、來源（圖檔路徑、Rhino 物件、或尺寸清單）、路線 A/B/C、預期總尺寸與零件清單、已放置的實例 id 與主體 id（若有）、`outputDir`。來源若是客戶資料，brief 裡不要寫客戶名稱、案號或文件標題，並註明「來源為機密」。
+
+### 10.2 檢查項目
+
+| # | 檢查 | 讀取方式 | 判定 |
+|---|---|---|---|
+| 1 | 文件與類別 | `rfa_get_document_info`：`title`、`category`、`familyPlacementType` | 與 brief 相符 |
+| 2 | 總尺寸 | 實體形體（`forms[]` 中 `isSolid: true`）與匯入幾何的 `boundingBoxMm` 聯集 vs. 來源 | 依 10.3 |
+| 3 | 零件與原圖 | 零件數、各零件尺寸與相對位置、對稱、正面朝 −Y；圖檔用 `Read` 直接看，Rhino 來源用 `rhino_capture_viewport` 擷取 | 來源有的零件族群都有、反之亦然；相對位置一致 |
+| 4 | 與主體的關係（族群內） | 主體面位置從樣板的參考平面／樓層讀，**不要假設**（5.16：天花板樣板的 `Ceiling` 不在 Z=0） | 依 10.4 |
+| 5 | 樣板原點 | 參考平面位置（例如櫃體樣板中心平面在 X=44.7） | 幾何以實際插入點為準，沒有偏移 |
+| 6 | 約束（路線 A） | `rfa_list_constraints` | brief 列的參數都有帶標籤尺寸；該跟著參數動的面已鎖到平面；目前類型值是確認過的值（撓曲測試已復原） |
+| 7 | 放置後（有實例時） | 依 10.5 | 依 10.5 |
+
+### 10.3 尺寸容許差
+
+容許差跟著來源的精度走，不另外放寬：
+
+- **文字描述或尺寸清單**：形體就是照這些數字畫的，差值應為 **±1 mm 以內**；超過就是建錯。
+- **Rhino／CAD 模型**：與來源工具回報的外框尺寸比，**±1 mm 以內**（5.16 的 3DM 實測匯入後 `sizeMm` 與 Rhino 尺寸一致）。
+- **只有圖片（照片、草圖）**：圖片沒有比例就沒有可量的數字，只比零件組成與比例關係，結果標為「目視」，**不可寫成量測通過**。圖上有標註尺寸時，把標註當作尺寸清單處理。
+- 差 10 倍或 25.4 倍：單位錯（5.16），直接判 `FAIL`。
+- 旋轉、掃掠等曲面形體的 `boundingBoxMm` 可能大於實際外形。只因曲面形體的 bbox 超出而不符時，改用 `get_element_geometry`（`solid`）核對；仍無法確認就標 `INDETERMINATE`，不要判 `FAIL` 也不要判 `PASS`。
+
+### 10.4 與主體的關係（族群內）
+
+先找出主體面 `Z_face`（或牆面位置），再拿每個**實體形體**的 bbox 比。「貼齊」= 差值在 10.3 的容許差內。
+
+| 主體 | 主體面 | 正常 | 判 FAIL |
+|---|---|---|---|
+| 天花板（吸頂、吊燈） | `Ceiling` 參考平面的 Z | 所有實體 `maxZ ≤ Z_face`，且最上方零件的 `maxZ` 貼齊 `Z_face` | `maxZ > Z_face`：**卡進天花板**；最上方零件離 `Z_face` 有距離：**懸空**（吊桿／吊線沒接到天花） |
+| 牆 | 樣板主體牆的牆面（參考平面或主體牆幾何） | 實體位於室內側、不進入牆厚 | 實體 bbox 跨進兩個牆面之間：**卡在牆裡** |
+| 樓板、非主體（家具、設備） | 參考樓層高程（`levels[]`，通常 0） | 最下方零件 `minZ` 貼齊樓層 | `minZ` 低於樓層：**沉入樓板**；高於樓層：**懸空**（壁掛等刻意離地者須在 brief 註明高度） |
+| 面 | 主體面平面 | 實體都在面的正向側 | 實體跨到面的另一側 |
+
+- **刻意嵌入**（嵌燈、嵌入式櫃體）必須在 brief 註明。此時嵌入主體的部分不算卡住，但族群內要有切開主體的空心形體或開口（`forms[]` 有 `isSolid: false`）；沒有就判 `FAIL`（放到專案後主體不會被切開，看起來就是卡在裡面）。
+- 找不到主體面（樣板沒有可辨識的平面、主體幾何讀不到）時標 `INDETERMINATE` 並說明，不要用預設值代替。
+- 匯入幾何（路線 B）不在 `forms[]` 裡；brief 要附 `rfa_import_cad` 回傳的 `id` 與 `boundingBoxMm`，驗證者以 `get_element_geometry` 重新讀；讀不到就標 `INDETERMINATE`。
+
+### 10.5 放置到專案後
+
+族群載入並放了實例時（放置是寫入動作，由建模者經使用者同意後執行），驗證者再做：
+
+- 實例幾何：`get_element_geometry`，優先用 `solid`；燈具族群的 `boundingbox` 會包含光源符號（5.16），不能直接拿來判斷有沒有卡進天花板。
+- 主體幾何：天花板／樓板用 `find_host_at_point`（同一點的主體面）或 `get_element_geometry` 讀主體；牆用 `find_host_at_point` 的 `distanceToFaceMm` / `facePoint`。判定規則同 10.4，只是主體面改用專案裡的實際主體。
+- 平面圖比對：`export_view_image` 以實例 bbox 加邊界（`region.bboxMm`）輸出 PNG 到 brief 給的 `outputDir`，用 `Read` 看圖，與原圖的平面形狀比對（外輪廓、零件分界、方向）。這個工具只輸出平面類視圖；立面、3D 的外觀目前沒有出圖工具，相關項目標 `INDETERMINATE`。
+
+### 10.6 結果與修正迴圈
+
+- 每項結果為 `PASS` / `FAIL` / `INDETERMINATE`；總判定：全部 `PASS` 才是 `PASS`，有任何 `FAIL` 就是 `FAIL`，其餘為 `INDETERMINATE`。
+- `FAIL`：建模者依驗證者的證據修正（形體修改走 6.4 的刪除重建），修完**開新的驗證者**再驗一次，不要只用 SendMessage 請同一個驗證者「再看看」。同一個族群最多三輪；第三輪仍有 `FAIL` 就停下來，把剩下的問題回報給使用者。
+- `INDETERMINATE`：照實告訴使用者哪些項目沒驗到、缺什麼，不可當作通過。
+- 驗證結果寫進最後回報（第 9 節第 5 點）。
