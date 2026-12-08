@@ -1012,4 +1012,35 @@ export const rfaFamilyTools: Tool[] = [
             required: ["filePath"],
         },
     },
+    {
+        name: "rfa_cut_geometry",
+        description:
+            "Make void forms cut other geometry in the active family document (Revit's Modify > Cut Geometry). Voids created by the rfa_* tools do not cut anything on their own: neither the template host (the reference wall / ceiling / floor / roof of a hosted template) nor solid forms. " +
+            "cuttingIds = the void forms. targetIds = elements to cut; omit it to try the template host elements (Walls, Ceilings, Floors, Roofs in the family file). " +
+            "Observed on Revit 2027 (2026-11-30): void -> template host wall is REFUSED by the API with CutNotAppropriateForElements; the user must apply Modify > Cut Geometry (host first, then void) by hand in the family editor, after which the host's solid volume drops by the void's overlap — read it back with get_element_geometry (solid) to confirm. " +
+            "Each pair is checked with SolidSolidCutUtils.CanElementCutElement; pairs Revit refuses are listed in errors with the CutFailureReason, existing cuts are reported as alreadyCut. remove: true removes existing cuts instead. " +
+            "Runs in one transaction; nothing changes when no pair was added or removed. " +
+            "Returns executed, pairs (cuttingId, targetId, action), volumes per target (volumeBeforeMm3, volumeAfterMm3, deltaMm3 — a negative delta confirms the cut), errors and warnings.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                cuttingIds: {
+                    type: "array",
+                    items: { type: "integer" },
+                    description: "Element ids of the void forms that cut (forms with isSolid: false in rfa_get_document_info).",
+                },
+                targetIds: {
+                    type: "array",
+                    items: { type: "integer" },
+                    description: "Element ids to be cut. Omit to cut the template host elements (Walls, Ceilings, Floors, Roofs).",
+                },
+                remove: {
+                    type: "boolean",
+                    description: "Remove existing cuts between the given voids and targets instead of adding them. Default false.",
+                    default: false,
+                },
+            },
+            required: ["cuttingIds"],
+        },
+    },
 ];

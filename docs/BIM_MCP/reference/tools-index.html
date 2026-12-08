@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Tools 索引（227 個）· BIM_MCP</title>
-<meta property="og:title" content="RevitMCP Tools 索引：227 個執行層工具">
-<meta property="og:description" content="227 個 MCP 工具 × 唯讀/寫入標註 × 來源模組。Tool 是執行層，方法在 Domain、編排在 Skill。">
+<title>Tools 索引（234 個）· BIM_MCP</title>
+<meta property="og:title" content="RevitMCP Tools 索引：234 個執行層工具">
+<meta property="og:description" content="234 個 MCP 工具 × 唯讀/寫入標註 × 來源模組。Tool 是執行層，方法在 Domain、編排在 Skill。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+TC:wght@300;400;600;700;800&display=swap">
@@ -89,17 +89,17 @@
 </nav>
 
 <header class="bim-hero">
-  <div class="bim-hero-eyebrow">TOOLS INDEX <span class="accent">227 個</span></div>
+  <div class="bim-hero-eyebrow">TOOLS INDEX <span class="accent">234 個</span></div>
   <h1 class="bim-hero-title">Tools · <span class="accent">執行層</span><br>模型上真正被動到的那一下</h1>
-  <p class="bim-hero-sub">Tool 是<strong>執行</strong>。它不決定方法，也不決定順序——方法在 <a href="domain-index.html">Domain</a>，順序在 <a href="skills-index.html">Skill</a>。這一頁把 227 個工具攤開，讓你看得到「有什麼」以及「哪些會動到模型」。</p>
+  <p class="bim-hero-sub">Tool 是<strong>執行</strong>。它不決定方法，也不決定順序——方法在 <a href="domain-index.html">Domain</a>，順序在 <a href="skills-index.html">Skill</a>。這一頁把 234 個工具攤開，讓你看得到「有什麼」以及「哪些會動到模型」。</p>
 </header>
 
 <section class="bim-section">
   <h2 class="bim-section-title">先看懂三個標記</h2>
   <p>每張卡右上角的標記來自工具自己宣告的 <code>annotations</code>，不是這一頁另外標的——閘門 <code>9-1</code> 會驗證它們與程式碼一致。</p>
   <ul>
-    <li><strong>唯讀</strong>（89 個）——只讀不寫。跑錯了不會留下痕跡，可以放心探索。</li>
-    <li><strong>會寫入</strong>（132 個）——會在 Transaction 裡改模型，但不刪除既有內容。可以 Undo，但會進 Revit 的復原堆疊。</li>
+    <li><strong>唯讀</strong>（90 個）——只讀不寫。跑錯了不會留下痕跡，可以放心探索。</li>
+    <li><strong>會寫入</strong>（138 個）——會在 Transaction 裡改模型，但不刪除既有內容。可以 Undo，但會進 Revit 的復原堆疊。</li>
     <li><strong>破壞性</strong>（6 個）——刪除或不可逆地取代既有內容：<code>copy_room_ceilings_with_lighting · curate_mep_sizes · dedup_detail_elements_in_view · delete_element · rfa_delete_elements · rfa_delete_parameter</code>。這份名單是白名單，程式碼裡多一個就會被閘門擋下。</li>
   </ul>
   <p style="color:var(--text-muted);font-size:13px;">「唯讀」是工具作者的宣告，不是執行時的沙箱。它告訴你這支工具<em>設計上</em>不寫入，不是保證它<em>不可能</em>寫入。</p>
@@ -113,20 +113,20 @@
     </thead>
     <tbody>
         <tr><td><strong>A</strong></td><td>基礎與查詢</td><td class="num">26</td><td>讀模型、找元素、問參數，也含少數寫入前置（載入共用參數）。</td></tr>
-        <tr><td><strong>B</strong></td><td>建模與構件</td><td class="num">74</td><td>產生或修改實體構件：牆、柱、樑、帷幕、地形、IFC 同步，以及在族群檔（.rfa）內建模。</td></tr>
+        <tr><td><strong>B</strong></td><td>建模與構件</td><td class="num">78</td><td>產生或修改實體構件：牆、柱、樑、帷幕、地形、IFC 同步，以及在族群檔（.rfa）內建模。</td></tr>
         <tr><td><strong>C</strong></td><td>房間與空間</td><td class="num">20</td><td>房間邊界、編號、面積、走廊、施工架周長。</td></tr>
         <tr><td><strong>D</strong></td><td>MEP 與碰撞</td><td class="num">19</td><td>風管系統、空間代表點、套管開孔、CSA 干涉。</td></tr>
         <tr><td><strong>E</strong></td><td>法規檢核</td><td class="num">13</td><td>排煙、偵煙、樓梯——有法源、有判準的檢查。</td></tr>
-        <tr><td><strong>F</strong></td><td>視圖與圖紙</td><td class="num">30</td><td>建視圖、裁剪、圖紙配置、視埠定位、跨專案複製。</td></tr>
+        <tr><td><strong>F</strong></td><td>視圖與圖紙</td><td class="num">32</td><td>建視圖、裁剪、圖紙配置、視埠定位、跨專案複製。</td></tr>
         <tr><td><strong>G</strong></td><td>標註與詳圖</td><td class="num">25</td><td>尺寸、詳圖元件、填充區域、圖例、明細表、文字。</td></tr>
-        <tr><td><strong>H</strong></td><td>視覺化</td><td class="num">20</td><td>上色、覆寫、隱藏顯示，也含材質與 Type 建構。</td></tr>
+        <tr><td><strong>H</strong></td><td>視覺化</td><td class="num">21</td><td>上色、覆寫、隱藏顯示，也含材質與 Type 建構。</td></tr>
     </tbody>
   </table>
-  <p style="color:var(--text-muted);font-size:13px;">分類是 44 個來源模組的一個分割——每個模組恰好屬於一類，八類加總等於 227。這一頁由 <code>registerRevitTools()</code> 產生，不是手寫的。</p>
+  <p style="color:var(--text-muted);font-size:13px;">分類是 44 個來源模組的一個分割——每個模組恰好屬於一類，八類加總等於 234。這一頁由 <code>registerRevitTools()</code> 產生，不是手寫的。</p>
 </section>
 
 <section class="bim-section">
-  <h2 class="bim-section-title">227 個工具 · 依用途分組</h2>
+  <h2 class="bim-section-title">234 個工具 · 依用途分組</h2>
 
     <div class="cat-header">A · 基礎與查詢（26 個）</div>
     <p class="cat-blurb">讀模型、找元素、問參數，多數工作的第一步；也包含少數寫入型前置工具（如載入共用參數檔 load_shared_parameters）。</p>
@@ -390,7 +390,7 @@
         <div class="tool-desc">將視圖縮放至指定元素，讓使用者可以快速定位。</div>
       </div>
     </div>
-    <div class="cat-header">B · 建模與構件（74 個）</div>
+    <div class="cat-header">B · 建模與構件（78 個）</div>
     <p class="cat-blurb">產生或修改實體構件：牆、柱、樑、帷幕、地形、IFC 同步，以及在族群檔（.rfa）內建模。</p>
     <div class="tool-card" id="analyze_beam_penetration" data-tool="analyze_beam_penetration">
       <div>
@@ -935,6 +935,16 @@
         <div class="tool-desc">在作用中的族群檔建立符號線（直線或三點圓弧），掛在指定參考平面上，可指定子類別線型（例如門的 Elevation Swing），並把線身、端點或圓心對齊鎖定／標尺寸綁參數到其他參考平面。用於立面開門方向線、平面門弧線等 2D 表現；既有符號線的約束無法改掛，需刪除後用本工具重畫。另有 polylines 批次模式：多條折線（如家具平面輪廓）一次呼叫、一個交易畫完，略過過短線段，任一段失敗整批復原，回傳每條折線的元素 ID 與整體邊界框。</div>
       </div>
     </div>
+    <div class="tool-card" id="rfa_cut_geometry" data-tool="rfa_cut_geometry">
+      <div>
+        <div class="tool-name">rfa_cut_geometry</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">rfa-family-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">讓空心形體剪下族群檔內的其他幾何（等同「修改 → 剪下幾何」），以 SolidSolidCutUtils 建立剪下關係並回報目標剪下前後的實體體積。未指定目標時嘗試剪樣板主體（牆／天花板／樓板／屋頂）；Revit 拒絕的組合（例如 Revit 2027 實測：空心剪樣板主體牆）會連同 CutFailureReason 列在 errors。</div>
+      </div>
+    </div>
     <div class="tool-card" id="rfa_delete_elements" data-tool="rfa_delete_elements">
       <div>
         <div class="tool-name">rfa_delete_elements</div>
@@ -1115,6 +1125,26 @@
         <div class="tool-desc">通用版：以任一類別為中心解除其與指定 target 類別的幾何接合。預設 target 為 8 類（Walls、Floors、Columns、StructuralColumns、StructuralFraming、StructuralFoundation、Roofs、Ceilings）。共用 _unjoinedPairs，可用 rejoin_wall_joins 還原（限同一 Revit session）。</div>
       </div>
     </div>
+    <div class="tool-card" id="create_wall_face_finish" data-tool="create_wall_face_finish">
+      <div>
+        <div class="tool-name">create_wall_face_finish</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">wall-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">沿直線基本牆的實際側面建立獨立單層飾面牆，可指定類型、內外側與高度。沿用宿主的樓層、階段與設計選項，重建可驗證的矩形開口，預設試建後回滾。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="join_geometry" data-tool="join_geometry">
+      <div>
+        <div class="tool-name">join_geometry</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">wall-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">對明確指定的元素配對執行 Join Geometry。預設 dryRun=true：實際接合並提交驗證後整組回滾。冪等（已接合者回報 AlreadyJoined 不重做）；無效配對（相同元素、重複、不存在、類型、群組內、他人持有、外框不相接）會拒絕整批且不改模型。提交後以 AreElementsJoined 逐對驗證，任何失敗整組回滾。回傳每對 Status（WouldJoin/Joined/AlreadyJoined/Rejected/Failed/NotApplied）與原因。</div>
+      </div>
+    </div>
     <div class="tool-card" id="set_wall_location_lines" data-tool="set_wall_location_lines">
       <div>
         <div class="tool-name">set_wall_location_lines</div>
@@ -1123,6 +1153,16 @@
       </div>
       <div>
         <div class="tool-desc">批次修改直牆定位線的起訖點（公釐），可同時調整牆的位置與長度。全部成功才提交，預設 dryRun 試算後回滾；保留 Z 與牆方向，拒絕釘選、群組內、弧形牆及超過 maxShiftMm 的位移。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="set_wall_type_cut_patterns" data-tool="set_wall_type_cut_patterns">
+      <div>
+        <div class="tool-name">set_wall_type_cut_patterns</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">wall-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">為指定樓層平面視圖中、建立階段（Phase Created）完全相符的基本牆，每個來源牆類型配一個固定且彼此不同、出圖可讀的製圖（Drafting）剖切前景填充。只改主體層材質：結構層優先，其次核心邊界內各層，再其次最厚層；複製來源材質（含 &lt;依品類&gt; 解析為牆品類材質）保留外觀與其他設定，只改剖切前景圖案與顏色，實心剖切背景會清除。類型若被範圍外的實例使用（全文件檢查）則複製為「{類型}__WallCut」並只改目標牆。群組內需換類型的牆、疊層牆成員、他人借出元素、名稱衝突皆列為阻擋，整批不改；執行在單一 Transaction 內，任何錯誤全部回滾。重跑時已處理的類型不會重複建立。預設 dryRun。patternMode=GraySolid 時改為：範圍為建立階段有效且「不等於」phaseName 的基本牆（建立階段未知/無效的牆不處理，列於 InvalidPhaseWalls）；所有非薄膜且有厚度的層改用「{來源材質}__WallGray」複本，剖切前景＝內建實心填滿、RGB 160 灰，清除剖切背景；目標類型的粗略填充圖案/顏色同樣設為實心填滿 RGB 160（粗略視圖可見）；隔離複本命名「{類型}__WallGray」；內建實心填滿不會被修改；提交後逐牆回讀驗證。patternMode=Custom（通用「編輯類型 &gt; 結構 &gt; 材料 &gt; 圖形 &gt; 剖切圖案」）：範圍＝viewIds 各樓層平面中可見基本牆、wallIds 指定牆、wallTypeIds 指定基本牆類型的全部實例（無實例也直接改類型）三者聯集，再套用選填的 phaseName（建立階段完全相符）與 typeNames/typeNameRegex 類型篩選；層選擇 layers=Structure/Core/Primary/All 或 layerIndices（0 起算）；cutForeground/cutBackground 各自 set（製圖填充名稱完全相符、patternId 或 solidFill 內建實心填滿，選填 RGB）/preserve/clear，名稱不存在或重名即阻擋。已符合的層不動；其餘複製材質為「{來源材質}__WallCustom_{雜湊}」只改指定通道；共用類型複製為「{類型}__WallCustom_{雜湊}」只換目標牆；不建立或修改任何填充圖案；交易提交前後皆回讀驗證，任何差異整批回滾；相同請求重跑為 AlreadyApplied。</div>
       </div>
     </div>
     <div class="tool-card" id="unjoin_wall_joins" data-tool="unjoin_wall_joins">
@@ -1661,7 +1701,7 @@
         <div class="tool-desc">依照法規判定結果對偵煙探測器上色：綠=PASS、紅=FAIL、橙=WARN（出風口資料缺失）。</div>
       </div>
     </div>
-    <div class="cat-header">F · 視圖與圖紙（30 個）</div>
+    <div class="cat-header">F · 視圖與圖紙（32 個）</div>
     <p class="cat-blurb">建視圖、裁剪、圖紙配置、視埠定位、跨專案複製。</p>
     <div class="tool-card" id="align_titleblocks_on_sheets" data-tool="align_titleblocks_on_sheets">
       <div>
@@ -1763,6 +1803,17 @@
         <div class="tool-desc">依據指定的母視圖 ID 與 BoundingBox 邊界，批次建立並裁切從屬視圖 (Dependent View)。</div>
       </div>
     </div>
+    <div class="tool-card" id="create_floor_plan_type" data-tool="create_floor_plan_type">
+      <div>
+        <div class="tool-name">create_floor_plan_type</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">view-creation-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">複製既有 Floor Plan 的 ViewFamilyType，建立指定名稱的樓層平面視圖類型。可用來源類型名稱或來源平面圖 ID，回傳新類型 ID 供 change_element_type 使用。同名時回報衝突。</div>
+      </div>
+    </div>
+
     <div class="tool-card" id="create_floor_plans_from_template" data-tool="create_floor_plans_from_template">
       <div>
         <div class="tool-name">create_floor_plans_from_template</div>
@@ -1881,6 +1932,16 @@
       </div>
       <div>
         <div class="tool-desc">批次移動 viewport 標題（label line + text）的位置。支援兩種模式：(1) below-view-center: 將標題置中放在 view 正下方（自動計算 cropbox 底邊中心 + gapMm 距離）；(2) reset: LabelOffset 還原為 XYZ.Zero（Revit 預設位置，通常在 viewport 左下角）。識別目標 viewports 與 position_viewports_on_sheet 相同：viewportIds / viewIds / viewNames / viewNameContains，可加 sheetNumbers / viewTypeFilter 過濾。觸發條件：使用者提到 viewport 標題位置、視埠標題、view title 對齊、把標題挪到視圖下方、reset title position。建議搭配 dryRun=true 先預覽。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="place_views_on_sheet" data-tool="place_views_on_sheet">
+      <div>
+        <div class="tool-name">place_views_on_sheet</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">sheet-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">將模型視圖（剖面、立面、平面等）放置到指定圖紙上，依 viewIds 順序在圖框範圍內由左至右等分排列、垂直置中。視圖若已放在其他圖紙會回報失敗。</div>
       </div>
     </div>
     <div class="tool-card" id="position_viewports_on_sheet" data-tool="position_viewports_on_sheet">
@@ -2215,7 +2276,7 @@
         <div class="tool-desc">自動同步所有詳圖元件的類型參數（詳圖圖號、圖說名稱）與其所在圖紙的編號和名稱。僅更新類型名稱已匹配圖紙編號的元件，不會影響共用標準詳圖。</div>
       </div>
     </div>
-    <div class="cat-header">H · 視覺化（20 個）</div>
+    <div class="cat-header">H · 視覺化（21 個）</div>
     <p class="cat-blurb">上色、覆寫、隱藏顯示——把分析結果畫回模型上；也涵蓋材質與 Type 建構（含綠建材材質）。</p>
     <div class="tool-card" id="assign_existing_material" data-tool="assign_existing_material">
       <div>
@@ -2367,6 +2428,16 @@
         <div class="tool-desc">門窗／獨立元件 RFA 綠建材導入：以使用者指定的既有 FamilySymbol 為基底，開啟家族文件→立即另存可復原備份→在家族文件內新增一個 Type（絕不改動來源 Type）→寫入 Identity Data 與 GreenMaterial_Mat1_* 共享參數＋遮陽係數/隔音等級等門窗專屬欄位→另存為新家族檔→LoadFamily 載回專案，並以載入前後同名 Type 的參數簽章快照比對，一偵測到非目標 Type 被異動就整批回滾不靜默覆蓋。單一原子呼叫涵蓋整個家族文件生命週期。</div>
       </div>
     </div>
+    <div class="tool-card" id="get_element_overrides" data-tool="get_element_overrides">
+      <div>
+        <div class="tool-name">get_element_overrides</div>
+        <div class="tool-flags"><span class="tool-badge readonly">唯讀</span></div>
+        <div class="tool-module">visualization-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">唯讀查詢指定視圖中逐元件設定的圖形覆寫，包含表面與剖切填滿、投影與剖切線、透明度、半色調和詳細程度。未設定的顏色回傳 null。視圖篩選器與類別覆寫不在此查詢範圍。</div>
+      </div>
+    </div>
     <div class="tool-card" id="override_element_graphics" data-tool="override_element_graphics">
       <div>
         <div class="tool-name">override_element_graphics</div>
@@ -2428,7 +2499,7 @@
     <a href="../index.html" class="bim-footer-btn">回 BIM_MCP 首頁</a>
   </div>
   <p>BIM_MCP · reference / tools-index</p>
-  <p style="font-size:11px;color:var(--text-faint);margin-top:6px;">227 個 MCP 工具完整索引，由 registerRevitTools() 產生；唯讀/寫入標註取自工具自身 annotations。</p>
+  <p style="font-size:11px;color:var(--text-faint);margin-top:6px;">234 個 MCP 工具完整索引，由 registerRevitTools() 產生；唯讀/寫入標註取自工具自身 annotations。</p>
 </footer>
 
 <script src="../shared.js"></script>

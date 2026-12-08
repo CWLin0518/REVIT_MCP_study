@@ -175,6 +175,30 @@ export const wallTools: Tool[] = [
         },
     },
     {
+        name: "join_geometry",
+        description: "對明確指定的元素配對執行 Join Geometry。預設 dryRun=true：實際接合並提交驗證後整組回滾。冪等（已接合者回報 AlreadyJoined 不重做）；無效配對（相同元素、重複、不存在、類型、群組內、他人持有、外框不相接）會拒絕整批且不改模型。提交後以 AreElementsJoined 逐對驗證，任何失敗整組回滾。回傳每對 Status（WouldJoin/Joined/AlreadyJoined/Rejected/Failed/NotApplied）與原因。",
+        inputSchema: {
+            type: "object",
+            properties: {
+                pairs: {
+                    type: "array",
+                    maxItems: 500,
+                    description: "要接合的元素配對（最多 500 對）",
+                    items: {
+                        type: "object",
+                        properties: {
+                            elementIdA: { type: "number", description: "第一個元素的 Element ID" },
+                            elementIdB: { type: "number", description: "第二個元素的 Element ID" },
+                        },
+                        required: ["elementIdA", "elementIdB"],
+                    },
+                },
+                dryRun: { type: "boolean", description: "預設 true：試算後回滾；設 false 才實際套用" },
+            },
+            required: ["pairs"],
+        },
+    },
+    {
         name: "set_wall_location_lines",
         description: "批次修改直牆定位線的起訖點（公釐），可同時調整牆的位置與長度。全部成功才提交，預設 dryRun 試算後回滾；保留 Z 與牆方向，拒絕釘選、群組內、弧形牆及超過 maxShiftMm 的位移。",
         inputSchema: {
@@ -229,6 +253,68 @@ export const wallTools: Tool[] = [
                 },
             },
             required: ["walls"],
+        },
+    },
+    {
+        name: "set_wall_type_cut_patterns",
+        description: "為指定樓層平面視圖中、建立階段（Phase Created）完全相符的基本牆，每個來源牆類型配一個固定且彼此不同、出圖可讀的製圖（Drafting）剖切前景填充。只改主體層材質：結構層優先，其次核心邊界內各層，再其次最厚層；複製來源材質（含 <依品類> 解析為牆品類材質）保留外觀與其他設定，只改剖切前景圖案與顏色，實心剖切背景會清除。類型若被範圍外的實例使用（全文件檢查）則複製為「{類型}__WallCut」並只改目標牆。群組內需換類型的牆、疊層牆成員、他人借出元素、名稱衝突皆列為阻擋，整批不改；執行在單一 Transaction 內，任何錯誤全部回滾。重跑時已處理的類型不會重複建立。預設 dryRun。patternMode=GraySolid 時改為：範圍為建立階段有效且「不等於」phaseName 的基本牆（建立階段未知/無效的牆不處理，列於 InvalidPhaseWalls）；所有非薄膜且有厚度的層改用「{來源材質}__WallGray」複本，剖切前景＝內建實心填滿、RGB 160 灰，清除剖切背景；目標類型的粗略填充圖案/顏色同樣設為實心填滿 RGB 160（粗略視圖可見）；隔離複本命名「{類型}__WallGray」；內建實心填滿不會被修改；提交後逐牆回讀驗證。patternMode=Custom（通用「編輯類型 > 結構 > 材料 > 圖形 > 剖切圖案」）：範圍＝viewIds 各樓層平面中可見基本牆、wallIds 指定牆、wallTypeIds 指定基本牆類型的全部實例（無實例也直接改類型）三者聯集，再套用選填的 phaseName（建立階段完全相符）與 typeNames/typeNameRegex 類型篩選；層選擇 layers=Structure/Core/Primary/All 或 layerIndices（0 起算）；cutForeground/cutBackground 各自 set（製圖填充名稱完全相符、patternId 或 solidFill 內建實心填滿，選填 RGB）/preserve/clear，名稱不存在或重名即阻擋。已符合的層不動；其餘複製材質為「{來源材質}__WallCustom_{雜湊}」只改指定通道；共用類型複製為「{類型}__WallCustom_{雜湊}」只換目標牆；不建立或修改任何填充圖案；交易提交前後皆回讀驗證，任何差異整批回滾；相同請求重跑為 AlreadyApplied。",
+        inputSchema: {
+            type: "object",
+            properties: {
+                viewId: { type: "integer", minimum: 1, description: "樓層平面視圖 Element ID。Hatch/GraySolid/Concrete 必填（不使用目前視圖）；Custom 時視同 viewIds 的一員" },
+                phaseName: { type: "string", minLength: 1, description: "建立階段名稱，須與 Phase 名稱完全相同（區分大小寫）。Hatch/Concrete：處理等於此階段的牆；GraySolid：處理有效且不等於此階段的牆（以上三模式必填）；Custom：選填，只處理建立階段等於此階段的牆" },
+                patternMode: { type: "string", enum: ["Hatch", "GraySolid", "Concrete", "Custom"], default: "Hatch", description: "Hatch：每類型不同製圖填充；GraySolid：其他階段牆使用灰色實心；Concrete：指定建立階段的 RC 牆使用混凝土剖面填充；Custom：自訂剖切前景/背景圖案與顏色。" },
+                viewIds: { type: "array", items: { type: "integer", minimum: 1 }, description: "Custom：一或多個樓層平面視圖 ID，範圍為各視圖可見基本牆的聯集" },
+                wallIds: { type: "array", items: { type: "integer", minimum: 1 }, description: "Custom：明確指定的基本牆實例 ID（非基本牆即阻擋）" },
+                wallTypeIds: { type: "array", items: { type: "integer", minimum: 1 }, description: "Custom：基本牆類型 ID；範圍為該類型在全文件的所有實例。所有實例都在範圍內（含零實例）時直接修改類型本身" },
+                typeNames: { type: "array", items: { type: "string", minLength: 1 }, description: "Custom：選填，只處理類型名稱完全相符者（區分大小寫）" },
+                typeNameRegex: { type: "string", minLength: 1, description: "Custom：選填，類型名稱須符合此正規表示式" },
+                layers: { type: "string", enum: ["Structure", "Core", "Primary", "All"], description: "Custom：層選擇（與 layerIndices 擇一，預設 Primary）。Structure＝結構功能層；Core＝核心邊界內；Primary＝結構→核心→最厚（同 Hatch）；All＝所有非薄膜有厚度層。皆排除薄膜與零厚度層，不回退；無符合層即阻擋" },
+                layerIndices: { type: "array", items: { type: "integer", minimum: 0 }, minItems: 1, description: "Custom：明確 0 起算層索引（由外而內，同編輯部件對話框）；任一類型不存在該索引即阻擋" },
+                cutForeground: {
+                    type: "object",
+                    description: "Custom：剖切前景。action=set 時給 patternName（製圖填充名稱完全相符）/patternId/solidFill 擇一，及/或 color；preserve 保留；clear 清除圖案。省略＝preserve",
+                    properties: {
+                        action: { type: "string", enum: ["set", "preserve", "clear"] },
+                        patternName: { type: "string", minLength: 1 },
+                        patternId: { type: "integer", minimum: 1 },
+                        solidFill: { type: "boolean", description: "使用內建實心填滿（只引用，不修改）" },
+                        color: { type: "array", items: { type: "integer", minimum: 0, maximum: 255 }, minItems: 3, maxItems: 3, description: "[R,G,B]；省略則保留原顏色" },
+                    },
+                    required: ["action"],
+                },
+                cutBackground: {
+                    type: "object",
+                    description: "Custom：剖切背景，格式同 cutForeground。省略＝preserve",
+                    properties: {
+                        action: { type: "string", enum: ["set", "preserve", "clear"] },
+                        patternName: { type: "string", minLength: 1 },
+                        patternId: { type: "integer", minimum: 1 },
+                        solidFill: { type: "boolean" },
+                        color: { type: "array", items: { type: "integer", minimum: 0, maximum: 255 }, minItems: 3, maxItems: 3 },
+                    },
+                    required: ["action"],
+                },
+                copyCutForegroundToSurface: { type: "boolean", description: "Custom：把各層材料設定後的剖切前景圖案和顏色複製到表面前景。剖切前景無圖案時清除表面前景。預設 false" },
+                clearSurfaceBackground: { type: "boolean", description: "Custom：清除各層材料的表面背景圖案。預設 false" },
+                dryRun: { type: "boolean", description: "true 時只回報計畫、對應與阻擋，不改模型", default: true },
+            },
+        },
+    },
+    {
+        name: "create_wall_face_finish",
+        description: "沿直線、垂直基本牆的實際側面建立獨立單層覆層牆。可指定牆 ID 或使用目前選取，指定內側、外側或雙面以及從宿主牆底起算的高度。矩形門窗開口和可驗證的鄰牆交疊會從覆層範圍扣除，必要時分成多段並保留低隔板上方的覆層。覆層沿用宿主樓層、階段與作用中設計選項，非結構、不作為房間邊界。無法確認的輪廓或重疊會阻擋整批，完全符合的既有覆層會略過。預設提交試建交易、回讀驗證並回滾整個交易群組，正式執行也會在驗證通過後才保留。",
+        inputSchema: {
+            type: "object",
+            properties: {
+                wallIds: { type: "array", items: { type: "integer", minimum: 1 }, minItems: 1, description: "宿主牆 Element ID 列表（選填；省略時使用目前選取）" },
+                replaceFinishWallIds: { type: "array", items: { type: "integer", minimum: 1 }, minItems: 1, description: "Existing finish wall IDs in host wallIds order. Confines each replacement to its original span and replaces it atomically." },
+                finishWallTypeId: { type: "integer", minimum: 1, description: "粉刷牆類型 ID，須為單層基本牆類型（可由 get_wall_types 取得）" },
+                side: { type: "string", enum: ["exterior", "interior", "both"], description: "要粉刷的宿主側面：exterior / interior / both" },
+                heightMm: { type: "number", exclusiveMinimum: 0, description: "粉刷牆高度（公釐），從宿主牆底起算，不可超過宿主側面高度" },
+                dryRun: { type: "boolean", description: "true 時完整試建並驗證後回滾，不改模型", default: true },
+            },
+            required: ["finishWallTypeId", "side", "heightMm"],
         },
     },
     {

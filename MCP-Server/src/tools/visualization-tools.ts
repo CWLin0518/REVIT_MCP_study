@@ -409,6 +409,23 @@ export const visualizationTools: Tool[] = [
         },
     },
     {
+        name: "get_element_overrides",
+        description: "唯讀查詢指定視圖中逐元件設定的圖形覆寫，包含表面與剖切填滿、投影與剖切線、透明度、半色調和詳細程度。未設定的顏色回傳 null。視圖篩選器與類別覆寫不在此查詢範圍。",
+        inputSchema: {
+            type: "object",
+            properties: {
+                viewId: { type: "integer", minimum: 1, description: "視圖 ID，預設使用目前視圖" },
+                elementIds: {
+                    type: "array",
+                    minItems: 1,
+                    items: { type: "integer", minimum: 1 },
+                    description: "要讀取覆寫的元件 ID 清單",
+                },
+            },
+            required: ["elementIds"],
+        },
+    },
+    {
         name: "clear_element_override",
         description: "清除元素在指定視圖中的圖形覆寫。",
         inputSchema: {

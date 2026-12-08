@@ -327,6 +327,10 @@ namespace RevitMCP.Core
                         result = OverrideElementGraphics(parameters);
                         break;
                     
+                    case "get_element_overrides":
+                        result = GetElementOverrides(parameters);
+                        break;
+
                     case "clear_element_override":
                         result = ClearElementOverride(parameters);
                         break;
@@ -341,6 +345,10 @@ namespace RevitMCP.Core
 
                     case "join_wall_tops":
                         result = JoinWallTops(parameters);
+                        break;
+
+                    case "join_geometry":
+                        result = JoinGeometry(parameters);
                         break;
 
                     // === 解除幾何接合（劉可 PR#30 bundle②）===
@@ -498,6 +506,9 @@ namespace RevitMCP.Core
                     case "get_sheet_viewport_details":
                         result = GetSheetViewportDetails(parameters);
                         break;
+                    case "place_views_on_sheet":
+                        result = PlaceViewsOnSheet(parameters);
+                        break;
                     case "arrange_viewports_on_sheet":
                         result = ArrangeViewportsOnSheet(parameters);
                         break;
@@ -506,6 +517,9 @@ namespace RevitMCP.Core
                         break;
                     case "scale_drafting_view_height":
                         result = ScaleDraftingViewHeight(parameters);
+                        break;
+                    case "create_floor_plan_type":
+                        result = CreateFloorPlanType(parameters);
                         break;
                     case "create_floor_plans_from_template":
                         result = CreateFloorPlansFromTemplate(parameters);
@@ -721,6 +735,14 @@ namespace RevitMCP.Core
                         result = SetWallLocationLines(parameters);
                         break;
 
+                    case "set_wall_type_cut_patterns":
+                        result = SetWallTypeCutPatterns(parameters);
+                        break;
+
+                    case "create_wall_face_finish":
+                        result = CreateWallFaceFinish(parameters);
+                        break;
+
                     // === 視圖與基準線調整模組 ===
                     case "adjust_section_datums":
                         result = AdjustSectionDatums(parameters);
@@ -897,6 +919,10 @@ namespace RevitMCP.Core
 
                     case "rfa_import_cad":
                         result = RfaImportCad(parameters);
+                        break;
+
+                    case "rfa_cut_geometry":
+                        result = RfaCutGeometry(parameters);
                         break;
 
                     default:

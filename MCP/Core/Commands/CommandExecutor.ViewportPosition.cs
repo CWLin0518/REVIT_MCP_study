@@ -381,9 +381,16 @@ namespace RevitMCP.Core
             double gapMm = parameters["gapMm"]?.Value<double>() ?? 5.0;
             bool dryRun = parameters["dryRun"]?.Value<bool>() ?? false;
 
-            var validModes = new HashSet<string> { "below-view-center", "reset" };
+            var validModes = new HashSet<string> { "below-view-center", "reset", "at-point" };
             if (!validModes.Contains(mode))
-                throw new Exception($"不支援的 mode: '{mode}' (允許: below-view-center / reset)");
+                throw new Exception($"不支援的 mode: '{mode}' (允許: below-view-center / reset / at-point)");
+
+            // at-point: 將標題 outline 的指定角點移到 sheet 絕對座標 (mm)
+            double? targetXMm = parameters["targetXMm"]?.Value<double>();
+            double? targetYMm = parameters["targetYMm"]?.Value<double>();
+            string labelAnchor = parameters["labelAnchor"]?.Value<string>() ?? "bottom-right";
+            if (mode == "at-point" && (targetXMm == null || targetYMm == null))
+                throw new Exception("at-point 模式需要 targetXMm 與 targetYMm");
 
             var targetViewports = ResolveTargetViewports(doc, parameters);
             if (targetViewports.Count == 0)
@@ -438,6 +445,36 @@ namespace RevitMCP.Core
                         if (mode == "reset")
                         {
                             newLabelOffset = XYZ.Zero;
+                        }
+                        else if (mode == "at-point")
+                        {
+                            Outline lo = null;
+                            try { lo = vp.GetLabelOutline(); } catch { }
+                            if (lo == null)
+                            {
+                                skipped.Add(new
+                                {
+                                    ViewportId = vp.Id.GetIdValue(),
+                                    ViewName = view.Name,
+                                    Reason = "無法取得 LabelOutline（標題可能不可見）"
+                                });
+                                continue;
+                            }
+
+                            double ax, ay;
+                            switch (labelAnchor)
+                            {
+                                case "bottom-left": ax = lo.MinimumPoint.X; ay = lo.MinimumPoint.Y; break;
+                                case "top-left": ax = lo.MinimumPoint.X; ay = lo.MaximumPoint.Y; break;
+                                case "top-right": ax = lo.MaximumPoint.X; ay = lo.MaximumPoint.Y; break;
+                                case "center": ax = (lo.MinimumPoint.X + lo.MaximumPoint.X) / 2.0; ay = (lo.MinimumPoint.Y + lo.MaximumPoint.Y) / 2.0; break;
+                                default: ax = lo.MaximumPoint.X; ay = lo.MinimumPoint.Y; break; // bottom-right
+                            }
+
+                            XYZ delta = new XYZ(targetXMm.Value / 304.8 - ax, targetYMm.Value / 304.8 - ay, 0);
+                            newLabelOffset = currentLabelOffset + delta;
+                            if (currentLabelCenter != null)
+                                targetLabelCenter = currentLabelCenter + delta;
                         }
                         else if (mode == "below-view-center")
                         {

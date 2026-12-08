@@ -2,6 +2,21 @@ import { Tool } from "@modelcontextprotocol/sdk/types.js";
 
 export const viewCreationTools: Tool[] = [
     {
+        name: "create_floor_plan_type",
+        description: "複製既有 Floor Plan 的 ViewFamilyType，建立指定名稱的樓層平面視圖類型。可用來源類型名稱或來源平面圖 ID，回傳新類型 ID 供 change_element_type 使用。同名時回報衝突。",
+        inputSchema: {
+            type: "object",
+            properties: {
+                sourceTypeName: { type: "string", description: "來源 Floor Plan 類型名稱（精確匹配）" },
+                sourceViewId: { type: "integer", description: "使用來源類型的樓層平面視圖 ElementId" },
+                newTypeName: { type: "string", description: "新 Floor Plan 類型名稱" },
+                dryRun: { type: "boolean", description: "只解析來源並檢查同名衝突", default: false }
+            },
+            required: ["newTypeName"],
+            oneOf: [{ required: ["sourceTypeName"] }, { required: ["sourceViewId"] }]
+        }
+    },
+    {
         name: "create_floor_plans_from_template",
         description: "以指定的 FloorPlan 視圖作為範本，在多個 Level 上批次建立新的樓層平面視圖。複製範本的 ViewFamilyType、View Template、Phase、Phase Filter。適用於補齊缺漏的正式建築圖系列（例：A- 前綴的樓層平面圖）。已存在同名 view 時會跳過並在回傳的 Skipped 清單中記錄原因。",
         inputSchema: {
