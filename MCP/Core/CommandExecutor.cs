@@ -246,6 +246,9 @@ namespace RevitMCP.Core
                     case "create_room_interior_elevations":
                         result = CreateRoomInteriorElevations(parameters);
                         break;
+                    case "create_grid_range_elevations":
+                        result = CreateGridRangeElevations(parameters);
+                        break;
                     case "copy_room_ceilings_with_lighting":
                         result = CopyRoomCeilingsWithLighting(parameters);
                         break;

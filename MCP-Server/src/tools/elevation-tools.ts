@@ -53,5 +53,30 @@ export const elevationTools: Tool[] = [
                 dryRun: { type: "boolean", default: true }
             }
         }
+    },
+    {
+        name: "create_grid_range_elevations",
+        description: "Create four exterior elevations around the rectangle bounded by four grids (two constant-X, two constant-Y, e.g. H/M and 16/17). One single-view ElevationMarker per side is placed markerOffsetMm outside the rectangle looking inward; each view is cropped to the rectangle plus sideMarginMm, far clip covers the rectangle depth plus depthMarginMm, and the vertical crop follows the walls/floors/roofs/columns/framing inside the rectangle (or bottomZmm/topZmm). Views are named namePrefix + 北向立面/南向立面/東向立面/西向立面 (facade facing that direction). Optionally applies a view template and sets the view Phase. Use dryRun=true first; aborts if any target name exists.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                gridNames: { type: "array", items: { type: "string" }, description: "Exactly 4 grid names: two constant-X and two constant-Y, e.g. [\"H\",\"M\",\"16\",\"17\"]." },
+                viewFamilyTypeName: { type: "string", description: "Elevation ViewFamilyType name. Default: first elevation type whose name does not contain 'Interior'." },
+                viewTemplateName: { type: "string", description: "View template name to apply (exact match)." },
+                viewTemplateId: { type: "number", description: "View template ElementId (takes precedence over viewTemplateName)." },
+                phaseName: { type: "string", description: "Phase to set on each view, e.g. 現況階段. Reported, not changed, if the template controls Phase." },
+                planViewId: { type: "number", description: "Floor plan that hosts the markers. Default: floor plan whose level is closest to the bottom of the range." },
+                scale: { type: "number", default: 100, description: "Used only when no template is applied." },
+                namePrefix: { type: "string", description: "View name prefix. Default '<Y grids>_<X grids>_', e.g. 'H-M_16-17_'." },
+                markerOffsetMm: { type: "number", default: 3000 },
+                sideMarginMm: { type: "number", default: 1500 },
+                depthMarginMm: { type: "number", default: 1500 },
+                verticalMarginMm: { type: "number", default: 1000 },
+                bottomZmm: { type: "number", description: "Override crop bottom (project Z, mm)." },
+                topZmm: { type: "number", description: "Override crop top (project Z, mm)." },
+                dryRun: { type: "boolean", default: true }
+            },
+            required: ["gridNames"]
+        }
     }
 ];
