@@ -150,6 +150,16 @@
         <div class="tool-desc">分析樓板頂面排水坡度：以 Solid→PlanarFace 法向量與 Z 軸夾角計算每片朝上頂面的坡度百分比，回傳每片樓板的 Min/Max 坡度，並可回寫至指定參數（預設 Comments）。未指定 elementIds 時自動收集 Function=Exterior 的樓板。</div>
       </div>
     </div>
+    <div class="tool-card" id="copy_elements_to_levels" data-tool="copy_elements_to_levels">
+      <div>
+        <div class="tool-name">copy_elements_to_levels</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">base-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">把同一樓層的一組元素（直線牆、門窗、模型群組等，帶主體的元件必須連同主體一起給）原位複製到其他樓層：依樓層標高差垂直平移，牆的底部樓層改成目標樓層並保留原底部偏移，頂部約束移到相同落差的樓層；模型群組改參考樓層並保留原偏移；還原來源牆端點的 Disallow Join 狀態與精確定位線。階段：給 phaseCreated/phaseDemolished 時統一套用（群組套到每個成員），否則每個複本（含群組成員）沿用各自來源的建立/拆除階段（CopyElements 本身不保留拆除階段）。目標樓層已有同類型同位置的元素時整批拒絕（allowOverlap 可略過）。每層逐一核對樓層、主體、定位線後才提交，任一問題整層回滾。預設 dryRun 試算後回滾。</div>
+      </div>
+    </div>
     <div class="tool-card" id="create_level" data-tool="create_level">
       <div>
         <div class="tool-name">create_level</div>
@@ -167,7 +177,7 @@
         <div class="tool-module">base-tools</div>
       </div>
       <div>
-        <div class="tool-desc">依 Element ID 刪除 Revit 元素。</div>
+        <div class="tool-desc">依 Element ID 刪除 Revit 元素。給 elementId 刪單一元素（立即執行）；給 elementIds 批次刪除：同一交易內逐一刪除，單筆失敗不影響其他筆，回報連帶被 Revit 刪除的元素（如牆上的門、標籤）及其品類統計；批次模式預設 dryRun，試刪後回滾；釘選（Pinned）元素預設列為失敗，unpin=true 才解除釘選後刪除。</div>
       </div>
     </div>
     <div class="tool-card" id="flip_element" data-tool="flip_element">
@@ -307,7 +317,7 @@
         <div class="tool-module">base-tools</div>
       </div>
       <div>
-        <div class="tool-desc">修改 Revit 元素的參數值。</div>
+        <div class="tool-desc">修改 Revit 元素的參數值。給 elementIds 時為批次模式：同一參數與值套到每個元素，預設 dryRun 試改後回滾並回報結果。</div>
       </div>
     </div>
     <div class="tool-card" id="move_element" data-tool="move_element">

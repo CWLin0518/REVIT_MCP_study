@@ -762,6 +762,9 @@ namespace RevitMCP.Core
                     case "set_wall_location_lines":
                         result = SetWallLocationLines(parameters);
                         break;
+                    case "copy_elements_to_levels":
+                        result = CopyElementsToLevels(parameters);
+                        break;
 
                     case "set_wall_type_cut_patterns":
                         result = SetWallTypeCutPatterns(parameters);
@@ -1130,6 +1133,11 @@ namespace RevitMCP.Core
         private object DeleteElement(JObject parameters)
         {
             Document doc = _uiApp.ActiveUIDocument.Document;
+            if (parameters["elementIds"] is JArray batchIds)
+            {
+                return DeleteElementsBatch(doc, batchIds, parameters["dryRun"]?.Value<bool>() ?? true,
+                    parameters["unpin"]?.Value<bool>() ?? false);
+            }
             IdType elementId = parameters["elementId"]?.Value<IdType>() ?? 0;
 
             using (Transaction trans = TransactionHelper.Begin(doc, "刪除元素"))
@@ -1150,6 +1158,79 @@ namespace RevitMCP.Core
                     Message = $"成功刪除元素 ID: {elementId}"
                 };
             }
+        }
+
+        /// <summary>
+        /// Batch delete in one transaction. Each id is deleted on its own so one refusal does not
+        /// hide the others; everything Revit removes along with it (hosted doors, tags...) is reported
+        /// by category. dryRun rolls the whole transaction back.
+        /// </summary>
+        private object DeleteElementsBatch(Document doc, JArray ids, bool dryRun, bool unpin)
+        {
+            var unpinned = new JArray();
+            var requested = new List<IdType>();
+            foreach (JToken t in ids) requested.Add(t.Value<IdType>());
+            var failed = new JArray();
+            var deletedAll = new HashSet<ElementId>();
+            var depCategory = new Dictionary<ElementId, string>();
+            int deletedRequested = 0;
+
+            using (Transaction trans = TransactionHelper.Begin(doc, "批次刪除元素"))
+            {
+                trans.Start();
+                foreach (IdType idv in requested.Distinct())
+                {
+                    var id = new ElementId(idv);
+                    if (deletedAll.Contains(id)) { deletedRequested++; continue; }
+                    Element e = doc.GetElement(id);
+                    if (e == null) { failed.Add(new JObject { ["Id"] = idv, ["Reason"] = "找不到元素" }); continue; }
+                    if (e.Pinned)
+                    {
+                        if (!unpin) { failed.Add(new JObject { ["Id"] = idv, ["Category"] = e.Category?.Name, ["Reason"] = "元素已釘選（Pinned）；unpin=true 才會解除釘選後刪除" }); continue; }
+                        e.Pinned = false;
+                        unpinned.Add(idv);
+                    }
+                    foreach (ElementId dep in e.GetDependentElements(null))
+                    {
+                        if (!depCategory.ContainsKey(dep))
+                            depCategory[dep] = doc.GetElement(dep)?.Category?.Name ?? "(無品類)";
+                    }
+                    try
+                    {
+                        ICollection<ElementId> gone = doc.Delete(id);
+                        deletedRequested++;
+                        foreach (ElementId g in gone) deletedAll.Add(g);
+                    }
+                    catch (Exception ex)
+                    {
+                        failed.Add(new JObject { ["Id"] = idv, ["Category"] = e.Category?.Name, ["Reason"] = ex.Message });
+                    }
+                }
+                if (dryRun) trans.RollBack();
+                else trans.Commit();
+            }
+
+            var requestedSet = new HashSet<ElementId>(requested.Select(v => new ElementId(v)));
+            var collateralIds = deletedAll.Where(d => !requestedSet.Contains(d)).ToList();
+            int collateral = collateralIds.Count;
+            var collateralByCategory = new JObject();
+            foreach (var grp in collateralIds.GroupBy(d => depCategory.TryGetValue(d, out var c) ? c : "(未知)"))
+                collateralByCategory[grp.Key] = grp.Count();
+            return new JObject
+            {
+                ["Success"] = failed.Count == 0,
+                ["DryRun"] = dryRun,
+                ["Committed"] = !dryRun,
+                ["RequestedCount"] = requested.Distinct().Count(),
+                ["DeletedRequestedCount"] = deletedRequested,
+                ["TotalDeletedByRevit"] = deletedAll.Count,
+                ["CollateralCount"] = collateral,
+                ["UnpinnedCount"] = unpinned.Count,
+                ["Unpinned"] = unpinned,
+                ["CollateralByCategory"] = collateralByCategory,
+                ["CollateralIds"] = new JArray(collateralIds.Select(d => (object)d.GetIdValue())),
+                ["Failed"] = failed
+            };
         }
 
         /// <summary>
@@ -1222,6 +1303,51 @@ namespace RevitMCP.Core
         private object ModifyElementParameter(JObject parameters)
         {
             Document doc = _uiApp.ActiveUIDocument.Document;
+            if (parameters["elementIds"] is JArray batchIds)
+            {
+                // batch mode: same parameter/value on every id, one transaction each inside a group;
+                // dryRun (default true) rolls the whole group back
+                bool dryRun = parameters["dryRun"]?.Value<bool>() ?? true;
+                var done = new JArray();
+                var failed = new JArray();
+                using (var group = new TransactionGroup(doc, "批次修改參數"))
+                {
+                    group.Start();
+                    foreach (JToken t in batchIds)
+                    {
+                        var one = (JObject)parameters.DeepClone();
+                        one.Remove("elementIds");
+                        one.Remove("dryRun");
+                        one["elementId"] = t;
+                        try
+                        {
+                            ModifyElementParameter(one);
+                            Element e = doc.GetElement(new ElementId(t.Value<IdType>()));
+                            done.Add(new JObject
+                            {
+                                ["Id"] = t,
+                                ["Value"] = e?.LookupParameter(parameters["parameterName"]?.Value<string>() ?? "")?.AsValueString()
+                                    ?? e?.LookupParameter(parameters["parameterName"]?.Value<string>() ?? "")?.AsString(),
+                            });
+                        }
+                        catch (Exception ex)
+                        {
+                            failed.Add(new JObject { ["Id"] = t, ["Reason"] = ex.Message });
+                        }
+                    }
+                    if (dryRun) group.RollBack(); else group.Assimilate();
+                }
+                return new
+                {
+                    Success = failed.Count == 0,
+                    DryRun = dryRun,
+                    Committed = !dryRun,
+                    RequestedCount = batchIds.Count,
+                    ModifiedCount = done.Count,
+                    Modified = done,
+                    Failed = failed,
+                };
+            }
             IdType elementId = parameters["elementId"]?.Value<IdType>() ?? 0;
             string parameterName = parameters["parameterName"]?.Value<string>();
             string value = parameters["value"]?.Value<string>();
