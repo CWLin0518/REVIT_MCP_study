@@ -231,6 +231,10 @@ namespace RevitMCP.Core
                         result = RenumberRoomsByLevel(parameters);
                         break;
 
+                    case "create_rooms_in_empty_regions":
+                        result = CreateRoomsInEmptyRegions(parameters);
+                        break;
+
                     case "get_room_surface_areas":
                         result = GetRoomSurfaceAreas(parameters);
                         break;

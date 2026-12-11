@@ -156,6 +156,21 @@ export const roomTools: Tool[] = [
         },
     },
     {
+        name: "create_rooms_in_empty_regions",
+        description: "Place a Room in every enclosed region of a floor plan's level that has no room yet, using that view's phase (Document.PlanTopology circuits; a circuit is skipped if a room already exists there in that phase, or if it is smaller than minAreaM2). Each new room gets roomName and an automatic number. dryRun=true (default) only lists the circuits. Writes run in one transaction (Ctrl+Z reverts).",
+        inputSchema: {
+            type: "object",
+            properties: {
+                viewId: { type: "number", description: "Floor plan view ElementId (its level and phase are used)." },
+                viewName: { type: "string", description: "Floor plan view name (exact), if viewId is not given." },
+                roomName: { type: "string", description: "Name for every new room, e.g. 寢室." },
+                minAreaM2: { type: "number", description: "Skip enclosed regions smaller than this (m²). Default 1.", default: 1 },
+                dryRun: { type: "boolean", description: "true: report only, do not create rooms.", default: true },
+            },
+            required: ["roomName"],
+        },
+    },
+    {
         name: "renumber_rooms_by_level",
         description: "Batch-renumber placed rooms on one level in a single Revit transaction. Sorts by room center from top to bottom, then left to right, using a configurable Y-row tolerance. Supports dry-run preview and starts from a seed such as B134.",
         inputSchema: {

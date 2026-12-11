@@ -78,6 +78,7 @@ namespace RevitMCP.Core
                     { "Roofs", BuiltInCategory.OST_Roofs },
                     { "CurtainPanels", BuiltInCategory.OST_CurtainWallPanels },
                     { "StructuralFraming", BuiltInCategory.OST_StructuralFraming },
+                    { "Rooms", BuiltInCategory.OST_Rooms },
                 };
 
                 if (builtInMap.TryGetValue(name, out var bic))
