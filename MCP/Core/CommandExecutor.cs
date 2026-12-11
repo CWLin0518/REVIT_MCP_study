@@ -235,6 +235,10 @@ namespace RevitMCP.Core
                         result = CreateRoomsInEmptyRegions(parameters);
                         break;
 
+                    case "tag_rooms_in_view":
+                        result = TagRoomsInView(parameters);
+                        break;
+
                     case "get_room_surface_areas":
                         result = GetRoomSurfaceAreas(parameters);
                         break;
