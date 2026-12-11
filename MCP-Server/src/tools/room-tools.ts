@@ -157,7 +157,7 @@ export const roomTools: Tool[] = [
     },
     {
         name: "create_rooms_in_empty_regions",
-        description: "Place a Room in every enclosed region of a floor plan's level that has no room yet, using that view's phase (Document.PlanTopology circuits; a circuit is skipped if a room already exists there in that phase, or if it is smaller than minAreaM2). Each new room gets roomName and an automatic number. dryRun=true (default) only lists the circuits. Writes run in one transaction (Ctrl+Z reverts).",
+        description: "Place a Room in every enclosed region of a floor plan's level that has no room yet, using that view's phase (Document.PlanTopology circuits; a circuit is skipped if a room already exists there in that phase, or if it is smaller than minAreaM2). Each new room gets roomName and an automatic number. Revit's automatic room tags (which it drops into some plan view of that level, not necessarily this one) are removed; place tags with tag_rooms_in_view. dryRun=true (default) only lists the circuits. Writes run in one transaction (Ctrl+Z reverts).",
         inputSchema: {
             type: "object",
             properties: {

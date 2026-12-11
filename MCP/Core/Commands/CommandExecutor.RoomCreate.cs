@@ -60,11 +60,22 @@ namespace RevitMCP.Core
             const double ftToMm = 304.8;
             double testZ = level.ProjectElevation + 1.0; // 1 ft above level
 
-            PlanTopology topo = doc.get_PlanTopology(level, phase);
             var candidates = new List<PlanCircuit>();
             var report = new List<object>();
             int occupied = 0, tooSmall = 0;
+            var created = new List<object>();
+            int autoTagsRemoved = 0;
 
+            // get_PlanTopology may rebuild a stale topology, which modifies the document,
+            // so it must run inside a transaction. dryRun rolls the transaction back.
+            using (var t = new Transaction(doc, "Create rooms in empty regions"))
+            {
+            var opts = t.GetFailureHandlingOptions();
+            opts.SetFailuresPreprocessor(new WarningSwallower());
+            t.SetFailureHandlingOptions(opts);
+            t.Start();
+
+            PlanTopology topo = doc.get_PlanTopology(level, phase);
             foreach (PlanCircuit c in topo.Circuits)
             {
                 double areaM2 = c.Area * sqftToM2;
@@ -85,25 +96,31 @@ namespace RevitMCP.Core
                 });
             }
 
-            var created = new List<object>();
-            var createdRaw = new List<Tuple<ElementId, UV>>();
-            if (!dryRun && candidates.Count > 0)
+            if (dryRun || candidates.Count == 0)
             {
-                using (var t = new Transaction(doc, "Create rooms in empty regions"))
+                t.RollBack();
+            }
+            else
+            {
+                var createdRaw = new List<Tuple<ElementId, UV>>();
+                foreach (var c in candidates)
                 {
-                    var opts = t.GetFailureHandlingOptions();
-                    opts.SetFailuresPreprocessor(new WarningSwallower());
-                    t.SetFailureHandlingOptions(opts);
-                    t.Start();
-                    foreach (var c in candidates)
-                    {
-                        Room unplaced = doc.Create.NewRoom(phase);
-                        Room room = doc.Create.NewRoom(unplaced, c);
-                        room.Name = roomName;
-                        createdRaw.Add(Tuple.Create(room.Id, c.GetPointInside()));
-                    }
-                    t.Commit();
+                    Room unplaced = doc.Create.NewRoom(phase);
+                    Room room = doc.Create.NewRoom(unplaced, c);
+                    room.Name = roomName;
+                    createdRaw.Add(Tuple.Create(room.Id, c.GetPointInside()));
                 }
+                // NewRoom(room, circuit) also drops a RoomTag into some plan view of that level
+                // (not necessarily this one). Remove those; tags are placed with tag_rooms_in_view.
+                doc.Regenerate();
+                var newRoomIds = new HashSet<IdType>(createdRaw.Select(cr => cr.Item1.GetIdValue()));
+                var autoTagIds = new FilteredElementCollector(doc)
+                    .OfClass(typeof(SpatialElementTag)).OfType<RoomTag>()
+                    .Where(rt => { try { return rt.Room != null && newRoomIds.Contains(rt.Room.Id.GetIdValue()); } catch { return false; } })
+                    .Select(rt => rt.Id).ToList();
+                if (autoTagIds.Count > 0) doc.Delete(autoTagIds);
+                autoTagsRemoved = autoTagIds.Count;
+                t.Commit();
                 // Report area after regeneration
                 foreach (var cr in createdRaw)
                 {
@@ -118,6 +135,7 @@ namespace RevitMCP.Core
                     });
                 }
             }
+            }
 
             return new
             {
@@ -130,6 +148,7 @@ namespace RevitMCP.Core
                 TooSmallCount = tooSmall,
                 CandidateCount = candidates.Count,
                 CreatedCount = created.Count,
+                AutoTagsRemoved = autoTagsRemoved,
                 Created = created,
                 Circuits = report
             };
