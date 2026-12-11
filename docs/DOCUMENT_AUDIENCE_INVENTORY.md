@@ -15,8 +15,8 @@ This inventory defines which project documents are for AI agents, human readers,
 
 | Item | Count | Source |
 |---|---:|---|
-| Runtime MCP tools | 235 | `registerRevitTools()` |
-| Domain SOP files | 84 | `domain/*.md` except README, plus `domain/references/*.md` |
+| Runtime MCP tools | 243 | `registerRevitTools()` |
+| Domain SOP files | 85 | `domain/*.md` except README, plus `domain/references/*.md` |
 | Claude skills | 64 | `.claude/skills/*/SKILL.md` |
 
 ## AI-Only Documents
