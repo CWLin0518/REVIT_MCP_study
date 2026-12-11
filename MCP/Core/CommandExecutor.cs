@@ -486,6 +486,9 @@ namespace RevitMCP.Core
                     case "check_stair_headroom":
                         result = CheckStairHeadroom(parameters);
                         break;
+                    case "create_stair":
+                        result = CreateStair(parameters);
+                        break;
                     case "create_stair_text_note_with_leader":
                         result = CreateTextNoteWithLeader(parameters);
                         break;

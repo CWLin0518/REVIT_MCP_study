@@ -1641,6 +1641,16 @@
         <div class="tool-desc">建立剖面視圖，面向指定牆面。可用於檢視窗戶與天花板的高度關係。</div>
       </div>
     </div>
+    <div class="tool-card" id="create_stair" data-tool="create_stair">
+      <div>
+        <div class="tool-name">create_stair</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">stair-compliance-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">以 Revit 原生樓梯（Stairs by component，StairsEditScope）建立單一直跑梯段。頂部樓層設為「無」，高度 = riserCount × riserHeight；選實心／現場澆置 (Cast-In-Place / Monolithic) 類型即為整體式樓梯。只能在專案 (.rvt) 中執行。回傳實際級數、級高、踏深、寬度、外框與 Revit 警告。</div>
+      </div>
+    </div>
     <div class="tool-card" id="create_stair_section_view" data-tool="create_stair_section_view">
       <div>
         <div class="tool-name">create_stair_section_view</div>
