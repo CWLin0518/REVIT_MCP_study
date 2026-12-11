@@ -39,7 +39,7 @@ namespace RevitMCP.Core
             var results = new List<object>();
             View lastView = null;
 
-            using (Transaction trans = new Transaction(doc, "Duplicate views with detailing"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "Duplicate views with detailing"))
             {
                 trans.Start();
 

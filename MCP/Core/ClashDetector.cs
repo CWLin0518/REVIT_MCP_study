@@ -324,7 +324,7 @@ namespace RevitMCP.Core
             int coloredCount = 0;
             var colorMap = new Dictionary<string, ColorEntry>();
 
-            using (Transaction trans = new Transaction(doc, "碰撞結果上色"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "碰撞結果上色"))
             {
                 trans.Start();
 

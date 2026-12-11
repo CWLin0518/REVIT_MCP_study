@@ -47,7 +47,7 @@ namespace RevitMCP.Core
             double cy = (minY + maxY) / 2.0;
             var results = new List<object>();
 
-            using (Transaction trans = new Transaction(doc, "放置視圖到圖紙"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "放置視圖到圖紙"))
             {
                 trans.Start();
                 for (int i = 0; i < n; i++)

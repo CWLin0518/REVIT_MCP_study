@@ -27,6 +27,7 @@ namespace RevitMCP.Core
                 var sev = msg.GetSeverity();
                 if (sev == FailureSeverity.Warning)
                 {
+                    SuppressedWarningLog.Record(accessor, msg, nameof(SilentFailuresPreprocessor));
                     accessor.DeleteWarning(msg);
                 }
                 else if (sev == FailureSeverity.Error)

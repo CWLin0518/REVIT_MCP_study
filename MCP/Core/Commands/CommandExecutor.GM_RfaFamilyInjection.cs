@@ -245,7 +245,7 @@ namespace RevitMCP.Core
                     written = new List<string>();
                     missing = new List<string>();
 
-                    using (Transaction t = new Transaction(famDoc, $"新增綠建材 Type: {newTypeName}"))
+                    using (Transaction t = TransactionHelper.Begin(famDoc, $"新增綠建材 Type: {newTypeName}"))
                     {
                         t.Start();
 
@@ -316,7 +316,7 @@ namespace RevitMCP.Core
 
             Family loadedFamily = null;
 
-            using (Transaction t2 = new Transaction(doc, $"載入綠建材門窗家族: {newFamilyName}"))
+            using (Transaction t2 = TransactionHelper.Begin(doc, $"載入綠建材門窗家族: {newFamilyName}"))
             {
                 t2.Start();
 

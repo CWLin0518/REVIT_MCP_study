@@ -111,7 +111,7 @@ namespace RevitMCP.Core
             {
                 Family loaded = null;
                 bool ok;
-                using (Transaction t = new Transaction(project, $"Load family: {familyName}"))
+                using (Transaction t = TransactionHelper.Begin(project, $"Load family: {familyName}"))
                 {
                     t.Start();
                     try

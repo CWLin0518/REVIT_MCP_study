@@ -45,7 +45,7 @@ namespace RevitMCP.Core
             }
 
             Level newLevel;
-            using (Transaction trans = new Transaction(doc, "建立樓層"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "建立樓層"))
             {
                 trans.Start();
 

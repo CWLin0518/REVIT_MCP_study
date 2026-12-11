@@ -56,7 +56,7 @@ namespace RevitMCP.Core
                 };
             }
 
-            using (Transaction trans = new Transaction(doc, $"獨立建立材質: {matName}"))
+            using (Transaction trans = TransactionHelper.Begin(doc, $"獨立建立材質: {matName}"))
             {
                 trans.Start();
 

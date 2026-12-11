@@ -83,7 +83,7 @@ namespace RevitMCP.Core
             // ── 4. 連結 ─────────────────────────────
             ElementId linkedId;
             bool ok;
-            using (var t = new Transaction(doc, "Link CAD to View"))
+            using (var t = TransactionHelper.Begin(doc, "Link CAD to View"))
             {
                 t.Start();
                 ok = doc.Link(filePath, opts, targetView, out linkedId);
@@ -227,7 +227,7 @@ namespace RevitMCP.Core
 
             // ── 5. 逐筆處理（共用單一 Transaction） ──────
             var results = new List<object>();
-            using (var trans = new Transaction(doc, "Batch Link CADs by Floor"))
+            using (var trans = TransactionHelper.Begin(doc, "Batch Link CADs by Floor"))
             {
                 trans.Start();
 

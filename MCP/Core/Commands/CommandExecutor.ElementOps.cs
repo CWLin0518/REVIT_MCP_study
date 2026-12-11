@@ -42,7 +42,7 @@ namespace RevitMCP.Core
                 return MoveLineEndpoints(doc, element, startPoint, endPoint);
             }
 
-            using (Transaction trans = new Transaction(doc, $"移動元素: {elementId}"))
+            using (Transaction trans = TransactionHelper.Begin(doc, $"移動元素: {elementId}"))
             {
                 trans.Start();
 
@@ -144,7 +144,7 @@ namespace RevitMCP.Core
                 throw new Exception($"元素 ID: {elementId} 不是有效的家庭實體，無法翻轉");
             }
 
-            using (Transaction trans = new Transaction(doc, $"翻轉元素: {elementId}"))
+            using (Transaction trans = TransactionHelper.Begin(doc, $"翻轉元素: {elementId}"))
             {
                 trans.Start();
 

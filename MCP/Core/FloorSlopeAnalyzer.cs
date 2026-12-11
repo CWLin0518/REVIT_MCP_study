@@ -53,7 +53,7 @@ namespace RevitMCP.Core
             var errors = new List<string>();
             int processed = 0;
 
-            using (Transaction trans = new Transaction(doc, "分析樓板坡度"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "分析樓板坡度"))
             {
                 trans.Start();
 

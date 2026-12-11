@@ -46,7 +46,7 @@ namespace RevitMCP.Core
             int deletedCount = 0;
             FilledRegionType regionType = null;
 
-            using (Transaction trans = new Transaction(doc, "Create room filled regions"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "Create room filled regions"))
             {
                 trans.Start();
 
