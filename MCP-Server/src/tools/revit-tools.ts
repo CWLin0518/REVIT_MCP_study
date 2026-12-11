@@ -34,7 +34,7 @@ export async function executeRevitTool(
     // 跨文件命令需要較長 timeout（開啟 .rvt/.rfa 檔案較費時）
     const CROSS_DOC_COMMANDS = new Set(["read_source_file_sheets", "copy_sheets_from_file", "sync_sheet_parameters_from_source", "inject_green_material_into_family", "rfa_new_family", "rfa_open_family", "rfa_load_into_project", "rfa_place_nested_family", "load_family_from_path"]);
     // 大批次單一交易：逾時後 Revit 仍在執行且結果會遺失，需給足時間
-    const LONG_TRANSACTION_COMMANDS = new Set(["set_wall_location_lines", "copy_elements_to_levels"]);
+    const LONG_TRANSACTION_COMMANDS = new Set(["set_wall_location_lines", "copy_elements_to_levels", "batch_annotate_sections"]);
     // 影像匯出：大視圖或高解析度時 ExportImage 可能超過 30 秒
     const IMAGE_EXPORT_COMMANDS = new Set(["export_view_image"]);
     // export_view_image may export twice (the second time up to 15000 px wide) when annotations widen the image.

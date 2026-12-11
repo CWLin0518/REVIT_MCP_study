@@ -477,6 +477,9 @@ namespace RevitMCP.Core
                     case "create_filled_region":
                         result = CreateFilledRegion(parameters);
                         break;
+                    case "batch_annotate_sections":
+                        result = BatchAnnotateSections(parameters);
+                        break;
                     case "create_text_note":
                         result = CreateTextNote(parameters);
                         break;
