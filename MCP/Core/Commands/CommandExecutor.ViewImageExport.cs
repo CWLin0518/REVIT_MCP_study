@@ -70,6 +70,10 @@ namespace RevitMCP.Core
             double marginMm = marginGiven ? marginTok.Value<double>() : 1000.0;
             if (marginMm < 0) throw new Exception("marginMm must be >= 0.");
 
+            string mode = parameters["mode"]?.Value<string>() ?? "plan";
+            if (mode == "isometric3d") return VieExportIsometric3D(doc, parameters, outputDir, pixelWidth);
+            if (mode != "plan") throw new Exception("mode must be 'plan' or 'isometric3d'.");
+
             string annotationMode = parameters["annotations"]?.Value<string>() ?? "keep";
             if (annotationMode != "keep" && annotationMode != "hideOutsideRegion")
                 throw new Exception("annotations must be 'keep' or 'hideOutsideRegion'.");
@@ -438,6 +442,269 @@ namespace RevitMCP.Core
         }
 
         private const int VieMaxPixels = 15000;
+
+        // mode = "isometric3d": a temporary isometric View3D of the active document (project or family)
+        // is created, oriented from the chosen corner, exported fit-to-page, and the TransactionGroup is
+        // rolled back. Only the PNG remains.
+        private object VieExportIsometric3D(Document doc, JObject parameters, string outputDir, int pixelWidth)
+        {
+            var warnings = new JArray();
+            if (parameters["region"] != null && parameters["region"].Type != JTokenType.Null)
+                throw new Exception("region is not supported with mode 'isometric3d'.");
+
+            string corner = (parameters["isoDirection"]?.Value<string>() ?? "SE").ToUpperInvariant();
+            double sx, sy;
+            switch (corner)
+            {
+                case "SE": sx = 1; sy = -1; break;
+                case "SW": sx = -1; sy = -1; break;
+                case "NE": sx = 1; sy = 1; break;
+                case "NW": sx = -1; sy = 1; break;
+                default: throw new Exception("isoDirection must be SE, SW, NE or NW.");
+            }
+
+            string styleName = parameters["displayStyle"]?.Value<string>() ?? "shadedWithEdges";
+            DisplayStyle style;
+            switch (styleName)
+            {
+                case "shadedWithEdges": style = DisplayStyle.ShadingWithEdges; break;
+                case "shaded": style = DisplayStyle.Shading; break;
+                case "hiddenLine": style = DisplayStyle.HLR; break;
+                case "realistic": style = DisplayStyle.Realistic; break;
+                case "consistentColors": style = DisplayStyle.FlatColors; break;
+                case "wireframe": style = DisplayStyle.Wireframe; break;
+                default: throw new Exception("displayStyle must be shadedWithEdges, shaded, hiddenLine, realistic, consistentColors or wireframe.");
+            }
+
+            // forward points from the eye corner down toward the model; up is world Z projected onto the view plane.
+            XYZ forward = new XYZ(-sx, -sy, -1).Normalize();
+            XYZ up = new XYZ(-sx, -sy, 2).Normalize();
+
+            string title = doc.Title ?? "model";
+            if (title.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase) || title.EndsWith(".rvt", StringComparison.OrdinalIgnoreCase))
+                title = title.Substring(0, title.Length - 4);
+            string fileBase = parameters["fileName"]?.Value<string>();
+            if (string.IsNullOrWhiteSpace(fileBase)) fileBase = title + "_ISO_" + corner;
+            fileBase = VieSanitize(Path.GetFileNameWithoutExtension(fileBase));
+            string finalPath = Path.Combine(outputDir, fileBase + ".png");
+            for (int i = 1; File.Exists(finalPath); i++) finalPath = Path.Combine(outputDir, fileBase + "_" + i + ".png");
+
+            // Family templates carry stand-in host geometry (wall, floor, ceiling, roof) that would hide
+            // or dwarf the family itself; hide those categories unless the family IS that category.
+            bool hideHost = parameters["hideHost"]?.Value<bool?>() ?? true;
+            double marginRatio = parameters["fitMarginRatio"]?.Value<double?>() ?? 0.05;
+            if (marginRatio < 0 || marginRatio > 1) throw new Exception("fitMarginRatio must be between 0 and 1.");
+            string canvas = parameters["canvas"]?.Value<string>() ?? "light";
+            if (canvas != "light" && canvas != "current") throw new Exception("canvas must be 'light' or 'current'.");
+
+            var hiddenCats = new JArray();
+            JObject fitBox = null;
+            string tmpDir = Path.Combine(outputDir, ".export_tmp_" + Guid.NewGuid().ToString("N"));
+            string tempStrategy = null;
+            int imgW, imgH;
+            bool themeSwitched = false;
+#if REVIT2024_OR_GREATER
+            Autodesk.Revit.UI.UITheme prevCanvas = Autodesk.Revit.UI.UITheme.Light;
+#endif
+            try
+            {
+#if REVIT2024_OR_GREATER
+                if (canvas == "light")
+                {
+                    try
+                    {
+                        prevCanvas = Autodesk.Revit.UI.UIThemeManager.CurrentCanvasTheme;
+                        if (prevCanvas != Autodesk.Revit.UI.UITheme.Light)
+                        {
+                            Autodesk.Revit.UI.UIThemeManager.CurrentCanvasTheme = Autodesk.Revit.UI.UITheme.Light;
+                            themeSwitched = true;
+                        }
+                    }
+                    catch (Exception ex) { warnings.Add("Could not switch the canvas theme to light: " + ex.Message); }
+                }
+#endif
+                string exported;
+                using (var tg = new TransactionGroup(doc, "MCP export_view_image isometric (rolled back)"))
+                {
+                    tg.Start();
+                    try
+                    {
+                        View3D v3;
+                        using (Transaction t = TransactionHelper.Begin(doc, "Temporary isometric view for image export"))
+                        {
+                            t.Start();
+                            v3 = VieMakeIsoView(doc, warnings, out tempStrategy);
+                            v3.SetOrientation(new ViewOrientation3D(XYZ.Zero, up, forward));
+                            if (v3.CanModifyDisplayStyle()) v3.DisplayStyle = style;
+                            else warnings.Add("Display style could not be changed on the temporary view.");
+                            if (v3.CanModifyDetailLevel()) v3.DetailLevel = ViewDetailLevel.Fine;
+                            try { v3.AreAnnotationCategoriesHidden = true; } catch { }
+                            Parameter sb = v3.get_Parameter(BuiltInParameter.VIEWER_VOLUME_OF_INTEREST_CROP);
+                            if (sb != null && !sb.IsReadOnly && sb.AsElementId() != ElementId.InvalidElementId) sb.Set(ElementId.InvalidElementId);
+                            if (v3.IsSectionBoxActive) v3.IsSectionBoxActive = false;
+
+                            if (hideHost && doc.IsFamilyDocument)
+                            {
+                                Category famCat = doc.OwnerFamily?.FamilyCategory;
+                                foreach (var bic in new[] { BuiltInCategory.OST_Walls, BuiltInCategory.OST_Floors, BuiltInCategory.OST_Ceilings, BuiltInCategory.OST_Roofs })
+                                {
+                                    Category c = Category.GetCategory(doc, bic);
+                                    if (c == null || (famCat != null && famCat.Id == c.Id)) continue;
+                                    try
+                                    {
+                                        if (v3.CanCategoryBeHidden(c.Id)) { v3.SetCategoryHidden(c.Id, true); hiddenCats.Add(c.Name); }
+                                    }
+                                    catch { }
+                                }
+                            }
+                            if (t.Commit() != TransactionStatus.Committed)
+                                throw new Exception("Temporary isometric view transaction did not commit.");
+                        }
+
+                        // Fit: crop tightly (in view coordinates) around the model elements still visible.
+                        using (Transaction t = TransactionHelper.Begin(doc, "Fit isometric crop"))
+                        {
+                            t.Start();
+                            BoundingBoxXYZ cb = v3.CropBox;
+                            Transform inv = cb.Transform.Inverse;
+                            double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+                            double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+                            int n = 0;
+                            var geomOpts = new Options { View = v3 };
+                            foreach (Element e in new FilteredElementCollector(doc, v3.Id).WhereElementIsNotElementType())
+                            {
+                                if (e is Level || e is ReferencePlane || e is Autodesk.Revit.DB.View || e is SketchPlane) continue;
+                                Category c = e.Category;
+                                if (c != null)
+                                {
+                                    if (c.CategoryType == CategoryType.Annotation) continue;
+                                    bool catHidden = false;
+                                    try
+                                    {
+                                        catHidden = v3.GetCategoryHidden(c.Id) || (c.Parent != null && v3.GetCategoryHidden(c.Parent.Id));
+                                    }
+                                    catch { }
+                                    if (catHidden) continue;
+                                }
+                                try { if (e.IsHidden(v3)) continue; } catch { }
+                                if (!VieHasDrawableGeometry(e, geomOpts)) continue;
+                                BoundingBoxXYZ bb = e.get_BoundingBox(null) ?? e.get_BoundingBox(v3);
+                                if (bb == null) continue;
+                                for (int i = 0; i < 8; i++)
+                                {
+                                    XYZ p = bb.Transform.OfPoint(new XYZ((i & 1) == 0 ? bb.Min.X : bb.Max.X, (i & 2) == 0 ? bb.Min.Y : bb.Max.Y, (i & 4) == 0 ? bb.Min.Z : bb.Max.Z));
+                                    XYZ l = inv.OfPoint(p);
+                                    minX = Math.Min(minX, l.X); maxX = Math.Max(maxX, l.X);
+                                    minY = Math.Min(minY, l.Y); maxY = Math.Max(maxY, l.Y);
+                                    minZ = Math.Min(minZ, l.Z); maxZ = Math.Max(maxZ, l.Z);
+                                }
+                                n++;
+                            }
+                            if (n == 0)
+                            {
+                                warnings.Add("No visible model geometry found to fit; exported the uncropped view.");
+                                v3.CropBoxActive = false;
+                            }
+                            else
+                            {
+                                double m = Math.Max(maxX - minX, maxY - minY) * marginRatio + 1.0 / 304.8;
+                                double zPad = Math.Max(maxZ - minZ, 1.0) + 10;
+                                v3.CropBox = new BoundingBoxXYZ
+                                {
+                                    Transform = cb.Transform,
+                                    Min = new XYZ(minX - m, minY - m, minZ - zPad),
+                                    Max = new XYZ(maxX + m, maxY + m, maxZ + zPad)
+                                };
+                                v3.CropBoxActive = true;
+                                v3.CropBoxVisible = false;
+                                // Line weights are paper widths: at the default 1:100 a small family is a few mm
+                                // on paper, so fit-to-page magnifies its edges tens of times. Pick a scale that puts
+                                // the larger side at about 250 mm on paper.
+                                double sideMm = Math.Max(maxX - minX, maxY - minY) * VieMmPerFt;
+                                int scale = Math.Max(1, Math.Min(5000, (int)Math.Round(sideMm / 250.0)));
+                                try { v3.Scale = scale; } catch (Exception ex) { warnings.Add("Could not set the view scale: " + ex.Message); }
+                                fitBox = new JObject { ["elements"] = n, ["widthMm"] = VieMm(maxX - minX), ["heightMm"] = VieMm(maxY - minY), ["viewScale"] = v3.Scale };
+                            }
+                            if (t.Commit() != TransactionStatus.Committed)
+                                throw new Exception("Fit crop transaction did not commit.");
+                        }
+                        exported = VieExportPng(doc, v3.Id, Path.Combine(tmpDir, "a"), pixelWidth);
+                    }
+                    finally
+                    {
+                        if (tg.GetStatus() == TransactionStatus.Started) tg.RollBack();
+                    }
+                }
+                File.Move(exported, finalPath);
+                VieReadPngSize(finalPath, out imgW, out imgH);
+            }
+            finally
+            {
+#if REVIT2024_OR_GREATER
+                if (themeSwitched)
+                {
+                    try { Autodesk.Revit.UI.UIThemeManager.CurrentCanvasTheme = prevCanvas; }
+                    catch (Exception ex) { warnings.Add("Could not restore the canvas theme: " + ex.Message); }
+                }
+#endif
+                try { if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true); } catch { }
+            }
+
+            return new JObject
+            {
+                ["imagePath"] = finalPath,
+                ["pixelWidth"] = imgW,
+                ["pixelHeight"] = imgH,
+                ["mode"] = "isometric3d",
+                ["document"] = doc.Title,
+                ["isFamilyDocument"] = doc.IsFamilyDocument,
+                ["isoDirection"] = corner,
+                ["displayStyle"] = styleName,
+                ["tempView"] = tempStrategy,
+                ["hiddenCategories"] = hiddenCats,
+                ["fit"] = fitBox,
+                ["canvasThemeSwitched"] = themeSwitched,
+                ["modelChanged"] = false,
+                ["warnings"] = warnings
+            };
+        }
+
+        // True when the element draws solids, meshes or curves in the view (forms, nested instances, imports).
+        private static bool VieHasDrawableGeometry(Element e, Options opts)
+        {
+            GeometryElement ge;
+            try { ge = e.get_Geometry(opts); } catch { return false; }
+            if (ge == null) return false;
+            foreach (GeometryObject go in ge)
+            {
+                if (go is Solid s) { if (s.Volume > 1e-9 || s.Faces.Size > 0) return true; }
+                else if (go is GeometryInstance || go is Mesh || go is Curve) return true;
+            }
+            return false;
+        }
+
+        private static View3D VieMakeIsoView(Document doc, JArray warnings, out string strategy)
+        {
+            var vft = new FilteredElementCollector(doc).OfClass(typeof(ViewFamilyType)).Cast<ViewFamilyType>()
+                .FirstOrDefault(x => x.ViewFamily == ViewFamily.ThreeDimensional);
+            if (vft != null)
+            {
+                try
+                {
+                    strategy = "new-isometric";
+                    return View3D.CreateIsometric(doc, vft.Id);
+                }
+                catch (Exception ex) { warnings.Add("View3D.CreateIsometric failed: " + ex.Message); }
+            }
+            var src = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>()
+                .FirstOrDefault(v => !v.IsTemplate && !v.IsPerspective && v.CanViewBeDuplicated(ViewDuplicateOption.Duplicate));
+            if (src == null) throw new Exception("No 3D view family type and no duplicable 3D view in this document.");
+            strategy = "duplicate-of-" + src.Name;
+            var dup = doc.GetElement(src.Duplicate(ViewDuplicateOption.Duplicate)) as View3D;
+            if (dup == null) throw new Exception("Could not duplicate a 3D view for export.");
+            if (dup.IsLocked) dup.Unlock();
+            return dup;
+        }
 
         private static string VieExportPng(Document doc, ElementId viewId, string dir, int pixelWidth)
         {
