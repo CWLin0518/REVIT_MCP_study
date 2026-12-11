@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Tools 索引（243 個）· BIM_MCP</title>
-<meta property="og:title" content="RevitMCP Tools 索引：243 個執行層工具">
-<meta property="og:description" content="243 個 MCP 工具 × 唯讀/寫入標註 × 來源模組。Tool 是執行層，方法在 Domain、編排在 Skill。">
+<title>Tools 索引（245 個）· BIM_MCP</title>
+<meta property="og:title" content="RevitMCP Tools 索引：245 個執行層工具">
+<meta property="og:description" content="245 個 MCP 工具 × 唯讀/寫入標註 × 來源模組。Tool 是執行層，方法在 Domain、編排在 Skill。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+TC:wght@300;400;600;700;800&display=swap">
@@ -89,9 +89,9 @@
 </nav>
 
 <header class="bim-hero">
-  <div class="bim-hero-eyebrow">TOOLS INDEX <span class="accent">243 個</span></div>
+  <div class="bim-hero-eyebrow">TOOLS INDEX <span class="accent">245 個</span></div>
   <h1 class="bim-hero-title">Tools · <span class="accent">執行層</span><br>模型上真正被動到的那一下</h1>
-  <p class="bim-hero-sub">Tool 是<strong>執行</strong>。它不決定方法，也不決定順序——方法在 <a href="domain-index.html">Domain</a>，順序在 <a href="skills-index.html">Skill</a>。這一頁把 243 個工具攤開，讓你看得到「有什麼」以及「哪些會動到模型」。</p>
+  <p class="bim-hero-sub">Tool 是<strong>執行</strong>。它不決定方法，也不決定順序——方法在 <a href="domain-index.html">Domain</a>，順序在 <a href="skills-index.html">Skill</a>。這一頁把 245 個工具攤開，讓你看得到「有什麼」以及「哪些會動到模型」。</p>
 </header>
 
 <section class="bim-section">
@@ -99,7 +99,7 @@
   <p>每張卡右上角的標記來自工具自己宣告的 <code>annotations</code>，不是這一頁另外標的——閘門 <code>9-1</code> 會驗證它們與程式碼一致。</p>
   <ul>
     <li><strong>唯讀</strong>（92 個）——只讀不寫。跑錯了不會留下痕跡，可以放心探索。</li>
-    <li><strong>會寫入</strong>（145 個）——會在 Transaction 裡改模型，但不刪除既有內容。可以 Undo，但會進 Revit 的復原堆疊。</li>
+    <li><strong>會寫入</strong>（147 個）——會在 Transaction 裡改模型，但不刪除既有內容。可以 Undo，但會進 Revit 的復原堆疊。</li>
     <li><strong>破壞性</strong>（6 個）——刪除或不可逆地取代既有內容：<code>copy_room_ceilings_with_lighting · curate_mep_sizes · dedup_detail_elements_in_view · delete_element · rfa_delete_elements · rfa_delete_parameter</code>。這份名單是白名單，程式碼裡多一個就會被閘門擋下。</li>
   </ul>
   <p style="color:var(--text-muted);font-size:13px;">「唯讀」是工具作者的宣告，不是執行時的沙箱。它告訴你這支工具<em>設計上</em>不寫入，不是保證它<em>不可能</em>寫入。</p>
@@ -114,7 +114,7 @@
     <tbody>
         <tr><td><strong>A</strong></td><td>基礎與查詢</td><td class="num">27</td><td>讀模型、找元素、問參數，也含少數寫入前置（載入共用參數）。</td></tr>
         <tr><td><strong>B</strong></td><td>建模與構件</td><td class="num">78</td><td>產生或修改實體構件：牆、柱、樑、帷幕、地形、IFC 同步，以及在族群檔（.rfa）內建模。</td></tr>
-        <tr><td><strong>C</strong></td><td>房間與空間</td><td class="num">20</td><td>房間邊界、編號、面積、走廊、施工架周長。</td></tr>
+        <tr><td><strong>C</strong></td><td>房間與空間</td><td class="num">22</td><td>房間邊界、編號、面積、走廊、施工架周長。</td></tr>
         <tr><td><strong>D</strong></td><td>MEP 與碰撞</td><td class="num">19</td><td>風管系統、空間代表點、套管開孔、CSA 干涉。</td></tr>
         <tr><td><strong>E</strong></td><td>法規檢核</td><td class="num">14</td><td>排煙、偵煙、樓梯——有法源、有判準的檢查。</td></tr>
         <tr><td><strong>F</strong></td><td>視圖與圖紙</td><td class="num">33</td><td>建視圖、裁剪、圖紙配置、視埠定位、跨專案複製。</td></tr>
@@ -122,11 +122,11 @@
         <tr><td><strong>H</strong></td><td>視覺化</td><td class="num">21</td><td>上色、覆寫、隱藏顯示，也含材質與 Type 建構。</td></tr>
     </tbody>
   </table>
-  <p style="color:var(--text-muted);font-size:13px;">分類是 44 個來源模組的一個分割——每個模組恰好屬於一類，八類加總等於 243。這一頁由 <code>registerRevitTools()</code> 產生，不是手寫的。</p>
+  <p style="color:var(--text-muted);font-size:13px;">分類是 44 個來源模組的一個分割——每個模組恰好屬於一類，八類加總等於 245。這一頁由 <code>registerRevitTools()</code> 產生，不是手寫的。</p>
 </section>
 
 <section class="bim-section">
-  <h2 class="bim-section-title">243 個工具 · 依用途分組</h2>
+  <h2 class="bim-section-title">245 個工具 · 依用途分組</h2>
 
     <div class="cat-header">A · 基礎與查詢（27 個）</div>
     <p class="cat-blurb">讀模型、找元素、問參數，多數工作的第一步；也包含少數寫入型前置工具（如載入共用參數檔 load_shared_parameters）。</p>
@@ -1185,7 +1185,7 @@
         <div class="tool-desc">取消牆體與柱子等元素的幾何接合關係。常用於元素上色前的前置作業。</div>
       </div>
     </div>
-    <div class="cat-header">C · 房間與空間（20 個）</div>
+    <div class="cat-header">C · 房間與空間（22 個）</div>
     <p class="cat-blurb">房間邊界、編號、面積、走廊、施工架周長。</p>
     <div class="tool-card" id="analyze_corridor_width" data-tool="analyze_corridor_width">
       <div>
@@ -1287,6 +1287,16 @@
         <div class="tool-desc">在 Revit 中自動建立粉刷／油漆材料填滿圖例。同時偵測兩種資料來源：(1) 全專案房間的粉刷層（CompoundStructure Function=Finish）、(2) 被「油漆工具」塗在 Wall/Floor/Ceiling 的材料（依面法向量分類牆/地/天）。為每種材料建立 FilledRegionType 並在 Legend 視圖中繪製三張表（地坪/牆面/天花）。每張表三欄：編號 | 圖例 | 說明；粉刷類型使用 TypeMark/TypeName，油漆材料使用 Material.Mark/Description（空值顯示『(未填)』）。粉刷列在上、油漆列在下，中間以分隔列隔開。前提：專案必須已有任一 Legend 視圖（即使空白）作為複製模板，因 Revit API 不允許直接建立 Legend。版面固定（1:100 比例，欄寬 130/120/650 cm、列高 50 cm）。</div>
       </div>
     </div>
+    <div class="tool-card" id="create_rooms_in_empty_regions" data-tool="create_rooms_in_empty_regions">
+      <div>
+        <div class="tool-name">create_rooms_in_empty_regions</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">room-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">在平面視圖所在樓層、該視圖階段中，為每個還沒有房間的封閉區域（PlanTopology 迴路）放一個房間，名稱統一為 roomName、編號自動；面積小於 minAreaM2 的區域略過。Revit 會自動在同樓層某個平面視圖（不一定是這張）放房間標籤，工具會一併刪除，標籤請用 tag_rooms_in_view 放。預設 dryRun 只列出迴路；寫入為單一交易，可 Ctrl+Z 還原。</div>
+      </div>
+    </div>
     <div class="tool-card" id="get_room_daylight_info" data-tool="get_room_daylight_info">
       <div>
         <div class="tool-name">get_room_daylight_info</div>
@@ -1385,6 +1395,16 @@
       </div>
       <div>
         <div class="tool-desc">依房間範圍偵測同樓層天花板，讀取天花板類型標記，預覽或寫回房間參數（預設：天花板塗層）以更新粉刷明細表。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="tag_rooms_in_view" data-tool="tag_rooms_in_view">
+      <div>
+        <div class="tool-name">tag_rooms_in_view</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">room-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">在平面視圖中，於每個房間的位置點放房間標籤。房間預設為該視圖樓層、該視圖階段的所有已放置房間，也可用 roomIds 指定；這張視圖裡已有標籤的房間略過（skipTagged）。標籤類型：tagTypeId，否則取 matchTagTypeFromViewId 視圖中最常用的房間標籤類型（例如其他樓層的對應視圖），再否則用 Revit 預設。預設 dryRun 只列出會標哪些房間；寫入為單一交易，可 Ctrl+Z 還原。</div>
       </div>
     </div>
     <div class="cat-header">D · MEP 與碰撞（19 個）</div>
@@ -2589,7 +2609,7 @@
     <a href="../index.html" class="bim-footer-btn">回 BIM_MCP 首頁</a>
   </div>
   <p>BIM_MCP · reference / tools-index</p>
-  <p style="font-size:11px;color:var(--text-faint);margin-top:6px;">243 個 MCP 工具完整索引，由 registerRevitTools() 產生；唯讀/寫入標註取自工具自身 annotations。</p>
+  <p style="font-size:11px;color:var(--text-faint);margin-top:6px;">245 個 MCP 工具完整索引，由 registerRevitTools() 產生；唯讀/寫入標註取自工具自身 annotations。</p>
 </footer>
 
 <script src="../shared.js"></script>

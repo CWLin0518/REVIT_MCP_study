@@ -35,7 +35,7 @@ These counts must be derived from source, not copied by memory.
 
 | Item | Current Count | Source of Truth |
 |---|---:|---|
-| Runtime MCP tools | 243 | `registerRevitTools()` from `MCP-Server/src/tools/index.ts` |
+| Runtime MCP tools | 245 | `registerRevitTools()` from `MCP-Server/src/tools/index.ts` |
 | Domain SOP files | 85 | `domain/*.md` except `domain/README.md`, plus `domain/references/*.md` |
 | Claude skills | 64 | `.claude/skills/*/SKILL.md` |
 
