@@ -33,7 +33,7 @@ Questions or want to show what you built? → **[Discussions](https://github.com
 
 | Item | Count | Source |
 |---|---:|---|
-| Runtime MCP tools | 245 | `registerRevitTools()` in `MCP-Server/src/tools/index.ts` |
+| Runtime MCP tools | 246 | `registerRevitTools()` in `MCP-Server/src/tools/index.ts` |
 | Domain SOP files | 85 | `domain/*.md` except `README.md`, plus `domain/references/*.md` |
 | Claude skills | 64 | `.claude/skills/*/SKILL.md` |
 
