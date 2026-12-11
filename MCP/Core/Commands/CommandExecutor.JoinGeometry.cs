@@ -134,7 +134,7 @@ namespace RevitMCP.Core
         {
             Document doc = _uiApp.ActiveUIDocument.Document;
             if (doc.IsFamilyDocument)
-                throw new InvalidOperationException("join_geometry requires a project document, not a family document.");
+                throw new InvalidOperationException("join_geometry requires a project document, not a family document. The Revit API (JoinGeometryUtils) refuses family documents; join family forms by hand in the family editor (Modify > Join > Join Geometry).");
 
             bool dryRun = parameters["dryRun"]?.Value<bool>() ?? true;
             JArray raw = parameters["pairs"] as JArray;

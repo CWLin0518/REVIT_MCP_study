@@ -453,6 +453,7 @@ metadata:
 | 用 `SketchEditScope` 編輯族群內的草圖 | 拋出「document is not a project document」，此 API 只能在專案檔使用 | 參考線＋掃掠（5.4） |
 | 在草圖模式外，對草圖曲線（例如圓心）建立對齊 | 「Failed to create the alignment」 | 參考線＋掃掠（5.4） |
 | 在草圖模式外，對草圖圓弧的參考標尺寸並掛參數 | Revit 接受，但約束錯誤：圓跳到平面上、管徑變成兩倍，還改寫了其他參數值 | 位置走參考線，尺寸只用斷面直徑標籤 |
+| 在族群文件用 `JoinGeometryUtils`（`join_geometry`）接合多個實體形體（2026-12-08） | `AreElementsJoined` / `JoinGeometry` 拋出「document is not a project document」；族群編輯器的「接合幾何」只有 UI 能做 | 請使用者在族群編輯器手動「修改 > 接合 > 接合幾何」；或從一開始就把需要一體的形體畫成單一擠出輪廓 |
 
 結論：族群文件沒有可用的草圖編輯 API。**唯一可靠的草圖約束是斷面圓弧上的直徑標籤**；位置類約束一律走參考平面或參考線。
 
