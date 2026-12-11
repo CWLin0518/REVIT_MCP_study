@@ -97,15 +97,19 @@ export const smokeExhaustTools: Tool[] = [
     },
     {
         name: "create_text_note",
-        description: "在視圖上建立文字標註。",
+        description: "在視圖上建立文字標註（通用 Text Note）。可指定 TextNoteType、旋轉角與水平對齊；文字中的 \\n 會轉為 Revit 段落換行（適合多行計算式／檢討文字）。",
         inputSchema: {
             type: "object",
             properties: {
                 viewId: { type: "number", description: "目標視圖的 Element ID" },
                 x: { type: "number", description: "X 座標（mm）" },
                 y: { type: "number", description: "Y 座標（mm）" },
-                text: { type: "string", description: "文字內容" },
-                textSize: { type: "number", description: "文字大小（mm），預設 2.5", default: 2.5 },
+                text: { type: "string", description: "文字內容（\\n 換行）" },
+                textSize: { type: "number", description: "（保留欄位，目前未使用；字高請以 textNoteTypeName 指定類型）", default: 2.5 },
+                textNoteTypeName: { type: "string", description: "TextNoteType 名稱（完全相符優先，其次包含）。未給則沿用專案第一個文字類型（原行為）。" },
+                textNoteTypeId: { type: "number", description: "TextNoteType ElementId（優先於名稱）。" },
+                rotationDeg: { type: "number", description: "旋轉角（度，逆時針），預設 0。" },
+                horizontalAlignment: { type: "string", enum: ["left", "center", "right"], description: "水平對齊，預設 left。" },
             },
             required: ["viewId", "x", "y", "text"],
         },

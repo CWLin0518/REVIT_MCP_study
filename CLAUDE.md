@@ -315,6 +315,7 @@ Read the matching file before applying a workflow or calculation.
 | room height, 房間高度, upper limit, limit offset | `domain/room-height-limit.md` |
 | room numbering, automatic room numbering | `domain/room-numbering-workflow.md` |
 | room surface area, finish surface area | `domain/room-surface-area-review.md` |
+| interior renovation review drawings, 室裝審查, area calculation drawing, walking distance, fire compartment review, project information | `domain/interior-review-drawings.md` |
 | section numbering, auto section numbering | `domain/section-auto-numbering.md` |
 | section datum, crop box, section adjustment | `domain/section-datum-adjustment.md` |
 | sheet, viewport, titleblock, sheet management | `domain/sheet-viewport-management.md` |

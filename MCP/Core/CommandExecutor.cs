@@ -476,6 +476,26 @@ namespace RevitMCP.Core
                         result = ExportSmokeReviewExcel(parameters);
                         break;
 
+                    // === 室內裝修審查圖說（domain/interior-review-drawings.md）===
+                    case "get_room_area_decomposition":
+                        result = GetRoomAreaDecomposition(parameters);
+                        break;
+                    case "get_ceiling_boundaries":
+                        result = GetCeilingBoundaries(parameters);
+                        break;
+                    case "create_area_calculation_drafting_view":
+                        result = CreateAreaCalculationDraftingView(parameters);
+                        break;
+                    case "create_walking_distance_review":
+                        result = CreateWalkingDistanceReview(parameters);
+                        break;
+                    case "create_fire_compartment_review":
+                        result = CreateFireCompartmentReview(parameters);
+                        break;
+                    case "set_project_information":
+                        result = SetProjectInformation(parameters);
+                        break;
+
                     // === 樓梯法規檢核模組 ===
                     case "create_stair_section_view":
                         result = CreateStairSectionView(parameters);

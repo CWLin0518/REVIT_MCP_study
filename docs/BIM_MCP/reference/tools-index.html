@@ -1611,6 +1611,16 @@
         <div class="tool-desc">檢查樓梯淨高是否符合法規要求（190cm + 裝修厚度）</div>
       </div>
     </div>
+    <div class="tool-card" id="create_area_calculation_drafting_view" data-tool="create_area_calculation_drafting_view">
+      <div>
+        <div class="tool-name">create_area_calculation_drafting_view</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">interior-review-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">Create a Drafting View area-calculation drawing (室裝審查 A2 面積計算 / A3 天花材料數量計算): single-line boundary + split lines (Detail Lines), a circled number ①② at each piece centre (Text Note, or a Generic Annotation family if given), edge lengths in cm as rotated Text Notes, and one calculation Text Note: title, `1. 29.89*35.89=1072.75` …, `申請面積合計：xxx.xx ㎡` (rooms) or per Ceiling Type `&lt;Type&gt; 面積計算：` … `合計：xx.xx㎡`. Use dryRun=true to preview the formula text without touching the model.</div>
+      </div>
+    </div>
     <div class="tool-card" id="create_detail_lines" data-tool="create_detail_lines">
       <div>
         <div class="tool-name">create_detail_lines</div>
@@ -1629,6 +1639,16 @@
       </div>
       <div>
         <div class="tool-desc">建立填充區域（如排煙有效帶色塊），可設定顏色和透明度。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="create_fire_compartment_review" data-tool="create_fire_compartment_review">
+      <div>
+        <div class="tool-name">create_fire_compartment_review</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">interior-review-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">Fire-compartment area review text (建技規 §79, 室裝審查 A2 防火區劃檢討). For each compartment, takes either Filled Region ids (boundary is split automatically into ① pieces labelled `①` + `&lt;長&gt;*&lt;寬&gt;=&lt;面積&gt;㎡`, edge lengths in m) or manual piece areas, and produces `ⓐ=①+②…` / `=a+b…` / `=合計㎡`, `區劃一ⓐ=727.11㎡≦1500㎡.....OK` and `本層申請區劃為區劃X.....OK` as Text Notes. placeTextNote=false returns the text only.</div>
       </div>
     </div>
     <div class="tool-card" id="create_section_view" data-tool="create_section_view">
@@ -1678,7 +1698,17 @@
         <div class="tool-module">smoke-exhaust-tools</div>
       </div>
       <div>
-        <div class="tool-desc">在視圖上建立文字標註。</div>
+        <div class="tool-desc">在視圖上建立文字標註（通用 Text Note）。可指定 TextNoteType、旋轉角與水平對齊；文字中的 \n 會轉為 Revit 段落換行（適合多行計算式／檢討文字）。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="create_walking_distance_review" data-tool="create_walking_distance_review">
+      <div>
+        <div class="tool-name">create_walking_distance_review</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">interior-review-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">Walking-distance / repeated-distance review (室裝審查 A2 步行距離、重複步距). Reads Detail Groups named `步行距離L&lt;n&gt;` in the view, sums their main-path Detail Line lengths (m), finds the start room (the chain end not in an exit/stair room) and counts segments inside or crossing that room as the repeated distance. Produces `L1(往B梯): 16.70+16.50+11.69=44.89&lt;50M.....OK` and `L1: 16.70&lt;25M.....OK` as a Text Note (placeTextNote=false returns the text only).</div>
       </div>
     </div>
     <div class="tool-card" id="export_smoke_review_excel" data-tool="export_smoke_review_excel">
@@ -1691,6 +1721,26 @@
         <div class="tool-desc">匯出排煙窗檢討 Excel 報告（.xlsx），含樓層總覽、房間明細、窗戶明細、改善建議、§101補充檢討（排風量提醒+中央管理室偵測）五個工作表。</div>
       </div>
     </div>
+    <div class="tool-card" id="get_ceiling_boundaries" data-tool="get_ceiling_boundaries">
+      <div>
+        <div class="tool-name">get_ceiling_boundaries</div>
+        <div class="tool-flags"><span class="tool-badge readonly">唯讀</span></div>
+        <div class="tool-module">interior-review-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">Read Ceiling element boundaries (Ceiling.SketchId sketch profile, Revit 2022+; falls back to the bottom face edges) and optionally split them into rectangles / triangles / trapezoids / sectors. Results are grouped by Ceiling Type with per-type totals and formula lines (`合計：xx.xx㎡`) for 室裝審查 A3 天花材料數量計算. Read-only.</div>
+      </div>
+    </div>
+    <div class="tool-card" id="get_room_area_decomposition" data-tool="get_room_area_decomposition">
+      <div>
+        <div class="tool-name">get_room_area_decomposition</div>
+        <div class="tool-flags"><span class="tool-badge readonly">唯讀</span></div>
+        <div class="tool-module">interior-review-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">Read rooms' wall-centre boundaries (SpatialElementBoundaryOptions = Center by default) and split each polygon into rectangles / triangles / trapezoids, arcs into sectors (π*r*r*θ/360) or segments. Returns per piece: vertices (mm), dimensions (m, 2 decimals), area (㎡, computed from the rounded dimensions so the formula checks on a calculator), and a formula line like `1. 29.89*35.89=1072.75`. Read-only. Used for 室裝審查 A2 面積計算 / A1 申請面積. See domain/interior-review-drawings.md.</div>
+      </div>
+    </div>
     <div class="tool-card" id="get_stair_actual_width" data-tool="get_stair_actual_width">
       <div>
         <div class="tool-name">get_stair_actual_width</div>
@@ -1699,6 +1749,16 @@
       </div>
       <div>
         <div class="tool-desc">取得樓梯梯段的真實實測寬度（透過 StairsRun.ActualRunWidth 屬性）</div>
+      </div>
+    </div>
+    <div class="tool-card" id="set_project_information" data-tool="set_project_information">
+      <div>
+        <div class="tool-name">set_project_information</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">interior-review-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">Write Project Information parameters for the 室裝審查 A1 基本資料 sheet. `fields` maps parameter name → value; 起造人/Owner → built-in Client Name, 申請位置/Address → built-in Project Address, other names (地號、原核准使用執照號碼、簽證建築師 …) are looked up by name and, when missing and createMissing=true, created as Text project parameters bound to Project Information. dryRun=true reports what would change.</div>
       </div>
     </div>
     <div class="tool-card" id="visualize_detector_results" data-tool="visualize_detector_results">
