@@ -274,6 +274,11 @@ export const interiorReviewTools: Tool[] = [
                 dimensionOutward: { type: "boolean", description: "尺寸放在牆的房間外側,預設 true:無房間 > 非申請房間 > 申請房間;兩側同級時放面積較大的房間側。" },
                 dimensionOffsetMm: { type: "number", description: "尺寸線離牆面的紙面距離（mm），預設 4。" },
                 marker: { type: "string", description: "參照線 Comments 標記（重跑時清除），預設 `室裝_隔間牆尺寸`。" },
+                wallFunctions: {
+                    type: 'array',
+                    items: { type: 'string' },
+                    description: '只計 Wall Type 功能（WallFunction：Interior/Exterior/…）在此清單者，預設 ["Interior"]（與圖例 newWallFunctions 一致）；空陣列＝不篩選。排除者列在 FunctionExcludedTypes。',
+                },
                 deductOpenings: {
                     type: 'boolean',
                     description: '扣除牆上門窗開口（Host=該牆、視圖階段存在），預設 true；直接寫進同列算式：`(5.15+4.52)*3.60-(0.90*2.10*3+1.20*2.10)=26.62㎡*2=53.24㎡`。',
@@ -283,7 +288,7 @@ export const interiorReviewTools: Tool[] = [
                     enum: ['nominal', 'rough'],
                     description: 'nominal（預設）= 門窗寬度*高度（與門窗表一致）；rough = 粗開口尺寸（無則用寬高）。',
                 },
-                lengthMode: { type: "string", enum: ["net", "center"], description: "net（預設）= 每道牆直接標自身兩端端面（淨長），計算式用淨長，不建任何參照線；找不到端面者（弧牆／斜接）不標並回報 NoNetEndWallIds。門窗封閉牆（infill，無底部約束參數）長高取實體範圍（InfillWalls）；牆上門窗以寬*高扣除（deductOpenings）；體積 0 的牆不計（ZeroSolidWallIds）。center = 牆心長度（舊版，需參照線）。" },
+                lengthMode: { type: "string", enum: ["net", "center"], description: "net（預設）= 每道牆直接標自身兩端端面（淨長），計算式用淨長，不建任何參照線；找不到端面者（弧牆／斜接）不標並回報 NoNetEndWallIds。門窗封閉牆（infill，無底部約束參數）長高取實體範圍（InfillWalls）；牆上門窗以寬*高扣除（deductOpenings）；只計 Interior 牆（wallFunctions）；體積 0 的牆不計（ZeroSolidWallIds）。center = 牆心長度（舊版，需參照線）。" },
                 useWallEndFaces: { type: "boolean", description: "兩端端面皆落在牆定位線端點（1mm）時直接標牆端面、不建參照線，預設 true；其餘牆才用參照線。結果回報 WallFaceDimensionCount／ReferenceLineDimensionCount。" },
                 referenceLineStyleName: { type: "string", description: "center 模式參照線線型（Lines 子類別，缺少時建立）；未給用 `<Invisible lines>`。" },
                 hideReferenceLineStyle: { type: "boolean", description: "center 模式：在視圖 V/G 關閉參照線線型子類別，預設 false。注意：實測參照線被隱藏時參照它的尺寸也會消失。" },

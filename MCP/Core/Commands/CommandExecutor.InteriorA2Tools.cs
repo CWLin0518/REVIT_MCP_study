@@ -142,11 +142,16 @@ namespace RevitMCP.Core
             var zeroSolidWalls = new List<IdType>();
             var infillWalls = new List<object>();
             var skippedTypes = new Dictionary<string, int>();
+            // 只計 Wall Type 功能在此清單者（預設 Interior；空陣列＝不篩選），與圖例一致
+            var pwFuncList = parameters["wallFunctions"] == null ? new List<string> { "Interior" } : A2StrList(parameters["wallFunctions"]);
+            var pwFuncSet = new HashSet<string>(pwFuncList, StringComparer.OrdinalIgnoreCase);
+            var functionExcluded = new Dictionary<string, int>();
             foreach (var w in walls)
             {
                 string norm = A2NormalizeTypeName(w.WallType.Name, strip);
                 if (!A2KeywordMatch(norm, include, exclude) || excludeNames.Contains(norm)) { skippedTypes[norm] = (skippedTypes.TryGetValue(norm, out var c0) ? c0 : 0) + 1; continue; }
                 if (newOnly && phase != null && w.CreatedPhaseId != phase.Id) continue;
+                if (pwFuncSet.Count > 0) { bool fok; try { fok = pwFuncSet.Contains(w.WallType.Function.ToString()); } catch { fok = false; } if (!fok) { functionExcluded[norm] = (functionExcluded.TryGetValue(norm, out var fc) ? fc : 0) + 1; continue; } }
                 if (!(w.Location is LocationCurve lc)) continue;
                 Curve c = lc.Curve;
                 // 實體：體積 0 的牆（被其他元素完全切除）不列入；門窗封閉牆（Revit 自動 infill，無底部約束參數，
@@ -419,6 +424,8 @@ namespace RevitMCP.Core
                 LengthMode = netMode ? "net" : "center",
                 NoNetEndWallIds = noNetEndWalls,
                 ZeroSolidWallIds = zeroSolidWalls,
+                WallFunctions = pwFuncList,
+                FunctionExcludedTypes = functionExcluded.Select(kv => $"{kv.Key} ×{kv.Value}").ToList(),
                 InfillWalls = infillWalls,
                 ReferenceLineStyle = drawDims && !netMode ? (refStyleName ?? "<Invisible lines>") : null,
                 ReferenceLineStyleHiddenIn = refHiddenIn,
@@ -1002,8 +1009,12 @@ namespace RevitMCP.Core
                 if (funcSet.Count == 0) return true;
                 try { return funcSet.Contains(t.Function.ToString()); } catch { return false; }
             };
-            var walls = new FilteredElementCollector(doc, plan.Id).OfClass(typeof(Wall)).Cast<Wall>()
+            var wallsAll = new FilteredElementCollector(doc, plan.Id).OfClass(typeof(Wall)).Cast<Wall>()
                 .Where(w => w.LevelId == vp.GenLevel.Id && w.WallType.Kind != WallKind.Curtain).ToList();
+            // 體積 0（被完全切除、圖面看不到）的牆不列入圖例，與隔間牆數量計算一致
+            var zeroVolumeWalls = wallsAll.Where(w => A2WallSolidInfo(w, (w.Location as LocationCurve)?.Curve as Line).VolumeFt3 < 1e-6).Select(w => w.Id.GetIdValue()).ToList();
+            var zeroSet = new HashSet<IdType>(zeroVolumeWalls);
+            var walls = wallsAll.Where(w => !zeroSet.Contains(w.Id.GetIdValue())).ToList();
             // 既有牆：不分 Type，合併為一列「既有隔間牆」，圖塊以視圖覆寫為灰色實心
             var existingWalls = walls.Where(w => phase == null || w.CreatedPhaseId != phase.Id).ToList();
             var wallRows = new List<(string Kind, ElementId TypeId, string Text)>();
@@ -1185,6 +1196,7 @@ namespace RevitMCP.Core
                 CutPatternCheck = cutCheck,
                 DuplicateCutPatterns = duplicates,
                 ExistingWallCount = existingWalls.Count,
+                ZeroVolumeWallIds = zeroVolumeWalls,
                 NewWallTypes = newTypeInfo,
                 NewWallBackgroundOverride = bgOverride ? $"RGB({bgRgb[0]},{bgRgb[1]},{bgRgb[2]})" : null,
                 NewWallOverrideCount = !dryRun && !blocked && bgOverride ? newWallIds.Count : 0,
