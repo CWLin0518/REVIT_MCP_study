@@ -63,6 +63,24 @@ export const fillRegionTools: Tool[] = [
         },
     },
     {
+        name: "list_fill_patterns",
+        description: "Read-only: list fill patterns in the document (Id, Name, Target Drafting/Model, IsSolid, and each grid's angle / offset spacing / shift in mm). Use to pick an existing pattern (e.g. a wider-spaced diagonal) before setting a FilledRegionType's Foreground Fill Pattern by Id.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                target: {
+                    type: "string",
+                    enum: ["Drafting", "Model"],
+                    description: "Only patterns of this target. Omit for all.",
+                },
+                nameContains: {
+                    type: "string",
+                    description: "Only patterns whose name contains this text (case-insensitive).",
+                },
+            },
+        },
+    },
+    {
         name: "create_room_filled_regions",
         description: "Create filled regions covering rooms in a view (e.g. to colour/mark rooms), optionally clearing previously created markers and setting colour and transparency.",
         inputSchema: {

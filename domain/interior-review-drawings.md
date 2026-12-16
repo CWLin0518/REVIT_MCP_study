@@ -157,6 +157,12 @@ metadata:
 
 依序嘗試：原邊界 → 清理極短邊（<5mm）與共線點 → 每圈往內縮 2mm（分開互相接觸的內外圈）→ Finish 邊界；使用的備援列在 `Fallbacks`。
 
+圖樣：`fillPatternName` 只在 Type 不存在、需新建時生效（找不到名稱會退回實心）。Type 已存在要換圖樣：
+1. `list_fill_patterns`（唯讀，`target:"Drafting"`、可加 `nameContains`）列出 Id、名稱、各組線角度與間距 mm
+2. `modify_element_parameter`：Type 的 `Foreground Fill Pattern` = 圖樣 Id（所有使用該 Type 的區域與圖例同步）
+
+非申請範圍斜線建議線距約 2mm；內建 `Diagonal up` 線距僅約 0.3mm，出圖呈灰塊。
+
 ## 5. 防火區劃面積檢討（create_fire_compartment_review）
 
 輸入每個區劃：

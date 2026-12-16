@@ -846,6 +846,9 @@ namespace RevitMCP.Core
                     case "duplicate_views_with_detailing":
                         result = DuplicateViewsWithDetailing(parameters);
                         break;
+                    case "list_fill_patterns":
+                        result = ListFillPatterns(parameters);
+                        break;
                     case "create_room_filled_regions":
                         result = CreateRoomFilledRegions(parameters);
                         break;
