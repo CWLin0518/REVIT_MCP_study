@@ -113,7 +113,7 @@ metadata:
 
 演算：
 1. 起點居室＝視圖中可見（符合視圖階段）且兩參數皆勾選的 Room。指定 roomIds 時同樣適用；路徑忽略家具與家具系統，全程以直線段連接。
-2. 終點＝逃生門＋樓梯（`useStairs`，預設 true：符合視圖階段、抵達本層的 Stairs，往上梯段起點前 0.3m／往下梯段終點後 0.3m；出口名用該點 Room 名含「梯」者，否則 Mark；與同名梯間逃生門重複時保留門）。逃生門取沿 FacingOrientation 兩側各取「半牆厚＋0.3m」的點，選不在起點居室內的一側（梯間 Room 優先）。出口名稱：該側 Room 名含「梯」用室名，否則用門 Mark。
+2. 終點＝逃生門＋樓梯（`stairDirection`，預設 `auto`：避難層（`evacuationLevelName`，預設名稱 1F/1FL，否則標高最接近 0）不取樓梯；避難層以上只取本層為上端的往下梯段（終點後 0.3m）；避難層以下只取本層為下端的往上梯段（起點前 0.3m）；`down/up/any/none` 可強制；`useStairs:false`＝none；符合視圖階段；出口名用該點 Room 名含「梯」者，否則 Mark；與同名梯間逃生門重複時保留門）。逃生門取沿 FacingOrientation 兩側各取「半牆厚＋0.3m」的點，出口側＝不在起點居室內的一側（梯間 Room 優先）；路徑目的點取另一側（來向側），由此側接觸門實體，避免 Path of Travel 先穿門到出口側再折返；兩側同級且皆在室內時兩側皆列候選，由最短路徑決定。出口名稱：該側 Room 名含「梯」用室名，否則用門 Mark。
 3. 候選起點＝居室邊界（Finish）角點；路徑計算暫以往房心內縮 `startInsetM`（預設 0.3m）的點代替，繪製時起點移回邊界角點（房間位置點僅在無角點候選時備用並警告）；`PathOfTravel.FindShortestPaths` 一次求每點到最近逃生門的最短路徑（自動繞過牆與障礙物），每間取最長者（最深處）。
 4. 路徑簡化：可通行範圍＝室內 Room 淨邊界（Finish）∪ 門洞矩形 − 柱外框；任兩點直線落在範圍外 ≤5cm 即直連（最薄隔間牆 11cm 不會誤通過），只保留穿門、繞牆柱的折角；回傳 `BendOutsideM`（每個保留折點若直連會落在範圍外的長度）供校對。輸出 `L1(<房號>往<出口>): a+b=c<50M.....OK`；重複步距同第 4 節（起點居室內或相交線段）。
 5. 複數逃生口：從同一起點對其他逃生門再求一次，於路徑第一個離開居室的點畫長 `arrowLengthM`（預設 1.5m）方向線＋空心三角箭頭（線型 `步行距離_方向箭頭`）。
@@ -135,10 +135,13 @@ metadata:
 
 ## 4d. 隔間牆尺寸標記、數量計算（create_partition_wall_review，未在 Revit 實測）
 
-- 選牆：視圖中同樓層、非帷幕牆；Type 名（移除 `__WallCut__WallCustom_xxx` 後綴後）含 `includeTypeKeywords`（預設「隔間」）；`newOnly` 時建立階段＝視圖階段；`restrictToApplicationRooms` 時牆中點兩側（半牆厚＋0.15m）任一點落在 `室裝申請範圍`=Yes 的 Room。
+- 選牆：視圖中同樓層、非帷幕牆；Type 名（移除 `__WallCut/__WallCustom/__WallGray…` 後綴後）預設不限（可用 `includeTypeKeywords`／`excludeTypeKeywords` 縮小），`excludeTypeNames` 排除與圖例相同的薄型完成面/立板；`newOnly` 時建立階段＝視圖階段；`restrictToApplicationRooms` 時牆中點兩側（半牆厚＋0.15m）任一點落在 `室裝申請範圍`=Yes 的 Room。
 - 長度＝Location Curve（牆心）m 取 2 位；高度＝Unconnected Height。
 - 計算式：同 Type 依高度分列 `(a+b+…)*h=A㎡*2=B㎡`（雙面）；`singleSidedKeywords`（單面／面層／吸音）不乘 2；每 Type `合計：`。說明＝Wall Type Description，空白時用 Type 名。
-- 尺寸：每道直牆沿牆心畫 `<Invisible lines>` 參照線（Comments 標記 `室裝_隔間牆尺寸`），以其兩端點 Reference 建 Dimension（值＝牆心長度）；重跑先刪標記線，尺寸隨之刪除。弧牆僅計算不標註。
+- 尺寸：`lengthMode:"net"`（預設，未在 Revit 實測）每道直牆取自身實體中與牆方向垂直、跨過牆心線的平面：a 端取外法向朝 -dir 的最小位置、b 端取朝 +dir 的最大位置（洞口側面法向相反不會被選），須在定位線端點 1.0m 內；以兩端面 Reference 建 Dimension，計算式用同一淨長，不建任何參照線。找不到者（弧牆／斜接）不標、計算式用牆心長度，列 `NoNetEndWallIds`。門窗封閉牆（Revit 自動 infill：無 WALL_BASE_CONSTRAINT，定位線沿用原牆整段）長度＝實體沿牆方向範圍、高度＝實體 Z 範圍，端面不受 1.0m 限制（`InfillWalls`）；實體體積 0 的牆不列入（`ZeroSolidWallIds`）。門窗扣除（`deductOpenings` 預設 true，未在 Revit 實測）：Host＝該牆且 `GetPhaseStatus(視圖階段)` 為 New/Existing/Temporary 的門窗，寬*高（`openingSize` nominal＝DOOR/WINDOW_WIDTH/HEIGHT、rough＝粗開口；寬高不超過牆淨長／牆高），直接寫進該牆所在高度列的算式 `牆長*高-(寬*高*樘數+…)=…`，不另列文字。實測：參照線被隱藏（HideElements 或 V/G 關閉類別）時參照它的尺寸一併消失；`<Invisible lines>` 畫面仍顯示灰色虛線，故淨長模式不建線。`lengthMode:"center"` 保留舊版牆心＋參照線（`<Invisible lines>` 或 `referenceLineStyleName`）。
+- 尺寸側：`dimensionOutward`（預設 true）放在 Room 外側：無房間 > 非申請範圍房間 > 申請範圍房間，同級放面積較大的房間側；回傳 `DimensionsFlippedOutward`。標註類型以 `dimensionTypeName` 指定（專案規範決定）。
+- 計算式位置：未給 textX/textY 時放圖的右側（視圖裁切框右緣 + 紙面 10mm、頂端齊；未開裁切框時用本層所有牆最右緣）；視圖中已有 `<樓層> 步行距離檢討：` 文字時改放其下方、靠左對齊（回傳 `TextAlignedToNoteId`）。`create_egress_walking_distance_review` 建立文字後也會把既有的 `<樓層>_隔間牆數量計算` Group 移到其下方（`stackPartitionText`，預設 true），並在重跑時刪除同標題舊檢討文字（`DeletedOldReviewNotes`）。
+- 重跑清除：詳圖線沒有 Comments 參數，改以「被本視圖尺寸參照、非 Filled Region 邊界、本視圖不可見線型（或舊版退回的 `<Thin Lines>`）、兩端點與本層牆定位線端點重合」辨識舊參照線（含 `室裝_標註參照線` 線型），尺寸隨之刪除；直接標牆端面的舊尺寸以「兩參照為本層同一道牆的面、尺寸線與牆平行」辨識並刪除；`dryRun` 回報 `OldReferenceLinesToDelete`。
 - 計算式 Text Note 包成 Group `<樓層>_隔間牆數量計算`。
 
 ## 4e. 門窗標籤與簡表（tag_doors_windows_in_view、create_door_window_brief_schedules，未在 Revit 實測）
@@ -148,9 +151,14 @@ metadata:
 
 ## 4f. 裝修範圍、隔間牆圖例（create_scope_wall_legend，未在 Revit 實測）
 
-- 列：`室裝_申請範圍` → `室裝_非申請範圍` → 原有牆 → 新設牆（平面視圖中使用、Type 名含「隔間」；建立階段＝視圖階段為新設）。
+- 列：`室裝_申請範圍` → `室裝_非申請範圍` → `既有隔間牆`（一列，不分 Type）→ 新設牆（每 Type 一列；平面視圖中建立階段＝視圖階段、Wall Type 功能在 `newWallFunctions`（預設 `["Interior"]`，空陣列不篩選）的牆 Type，可再用 includeTypeKeywords 縮小）。功能不符者列於 `FunctionExcludedTypes`，不列圖例、不加剖切背景，並清除其先前同色的剖切背景覆寫；同名（去後綴）各變體功能不一致時整組排除並警告——功能須改在牆實際使用的 `__WallCut／__WallCustom` 變體 Type 上。
+- `NewWallTypes` 回傳新設 Type 的厚度、層構造、功能、說明、`ThinCandidate`（≤ `thinWidthMm`，預設 50mm）；Agent 判斷完成面/立板等薄型 Type 以 `excludeTypeNames` 排除，判斷結果記錄於使用者專案紀錄（不寫入本資料庫）。
 - 範圍圖塊＝Filled Region；牆圖塊＝複製專案中任一 Legend Component 後改 `LEGEND_COMPONENT` 為該 Wall Type、視圖方向設平面、長度＝圖塊寬（填充樣式沿用 Wall Type 設定，不另建）。
+- 既有隔間牆圖塊：取平面中最多的既有 Type，只在 Legend 視圖以元素覆寫設為實心填滿灰 RGB(160,160,160)（`existingWallColor`），不改 Type／材料。
+- 新設牆剖切背景：在該平面視圖以 Override by Element 設實心填滿 RGB(255,128,0)（`overrideNewWallBackground` 預設 true、`newWallBackgroundColor`），圖例新設牆圖塊同步覆寫；不改 Type／材料，保留元素其他既有覆寫。
+- 新設牆剖切前景檢查：每個新設 Type 主體層（結構→核心→最厚）材料的剖切前景須已設定，且「型式」彼此不同（型式＝各組線角度 mod 180＋實線/虛線；實心＝Solid；不比間距、密度、顏色——同型式不同間距視為重複，確保出圖高度可辨識）；結果在 `CutPatternCheck`、`DuplicateCutPatterns`。未通過時不建立圖例（`Blocked`），請使用者自行設定，或經同意以 `set_wall_type_cut_patterns`（`patternMode:Hatch` 或 `Custom` 的 `cutForeground`）設定後重跑；確認無誤可 `allowDuplicateCutPatterns:true` 強制建立。
 - Revit API 無法憑空建 Legend：複製元素最少的既有 Legend（或 `seedLegendName`）後清空；同名已存在時清空重畫。
+- Legend 詳細程度沿用平面視圖（平面為粗略時改中等）：粗略只顯示 Type 的 Coarse Scale Fill Pattern，不畫材料剖切前景，圖塊會只剩剖切背景色。
 - 版面：圖例欄 30mm、說明欄 110mm、列高 12mm（紙面），表頭 `圖例｜說　明`。
 
 ## 3b. 裝修範圍 Filled Region 邊界失敗備援（create_room_filled_regions）

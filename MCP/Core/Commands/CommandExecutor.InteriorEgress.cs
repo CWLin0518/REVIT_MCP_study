@@ -628,11 +628,26 @@ namespace RevitMCP.Core
             bool labelSegments = parameters["labelSegments"]?.Value<bool>() ?? true;
             string segSuffix = parameters["segmentLabelSuffix"]?.Value<string>() ?? "";
             bool useStairs = parameters["useStairs"]?.Value<bool>() ?? true;
+            // 樓梯方向：auto＝避難層不取樓梯（只走逃生門）、地上層取往下梯段、地下層取往上梯段
+            string stairDir = (parameters["stairDirection"]?.Value<string>() ?? "auto").Trim().ToLowerInvariant();
+            if (!new[] { "auto", "down", "up", "any", "none" }.Contains(stairDir)) throw new ArgumentException("stairDirection 須為 auto/down/up/any/none");
             bool clearExisting = parameters["clearExisting"]?.Value<bool>() ?? true;
             bool dryRun = parameters["dryRun"]?.Value<bool>() ?? false;
             bool place = parameters["placeTextNote"]?.Value<bool>() ?? true;
             var loc = ParseBoundaryLocation(parameters["boundaryLocation"]?.Value<string>(), SpatialElementBoundaryLocation.Finish);
             double z = level.Elevation;
+            string evacName = parameters["evacuationLevelName"]?.Value<string>();
+            var allLevels = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().ToList();
+            Level evacLevel = !string.IsNullOrWhiteSpace(evacName) ? allLevels.FirstOrDefault(l => l.Name == evacName)
+                : allLevels.FirstOrDefault(l => System.Text.RegularExpressions.Regex.IsMatch(l.Name, @"^1F(L)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                  ?? allLevels.OrderBy(l => Math.Abs(l.Elevation)).FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(evacName) && evacLevel == null) throw new ArgumentException($"找不到避難層「{evacName}」");
+            string stairUse = !useStairs ? "none" : stairDir;
+            if (stairUse == "auto")
+            {
+                double ev = evacLevel?.Elevation ?? 0, tolAuto = 0.3 * IR_M_TO_FT;
+                stairUse = Math.Abs(z - ev) <= tolAuto ? "none" : z > ev ? "down" : "up";
+            }
             Phase viewPhase = doc.GetElement(view.get_Parameter(BuiltInParameter.VIEW_PHASE)?.AsElementId() ?? ElementId.InvalidElementId) as Phase;
 
             // 1. 視圖中可見的房間（自動符合視圖階段）
@@ -696,45 +711,54 @@ namespace RevitMCP.Core
                 string outName = outRoom?.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString();
                 string label = !string.IsNullOrWhiteSpace(outName) && outName.Contains("梯") ? outName
                              : !string.IsNullOrWhiteSpace(mark) ? mark : $"門{door.Id.GetIdValue()}";
-                var destination = useA ? a : b;
-                if (!Inside(destination))
+                // 終點取門的「來向側」（非出口側）：路徑在門前接觸門實體即止，不穿過門再折返
+                // （舊版取出口側目的點，Path of Travel 會先穿門走到門外再回頭接觸門扇）
+                // 兩側同級（皆非申請居室、皆非梯間）且皆在室內時，兩側都列為候選，由最短路徑決定來向
+                var sides = new List<XYZ>();
+                if (score(ra) == score(rb) && Inside(a) && Inside(b)) { sides.Add(a); sides.Add(b); }
+                else
                 {
-                    // At exterior doors terminate at the indoor face of the opening.
-                    destination = useA ? b : a;
+                    var near = useA ? b : a;
+                    if (!Inside(near)) near = useA ? a : b;
+                    if (!Inside(near)) { warnings.Add($"門 {label} 的兩側均不在室內範圍"); continue; }
+                    sides.Add(near);
                 }
-                if (!Inside(destination)) { warnings.Add($"門 {label} 的兩側均不在室內範圍"); continue; }
-                var contact = IrDoorContact(door, destination, p, indoorLoops);
-                if (contact == null)
+                foreach (var side in sides)
                 {
-                    var other = destination.IsAlmostEqualTo(a) ? b : a;
-                    if (Inside(other))
+                    var destination = side;
+                    var contact = IrDoorContact(door, destination, p, indoorLoops);
+                    if (contact == null && sides.Count == 1)
                     {
-                        contact = IrDoorContact(door, other, p, indoorLoops);
-                        if (contact != null) destination = other;
+                        var other = destination.IsAlmostEqualTo(a) ? b : a;
+                        if (Inside(other))
+                        {
+                            contact = IrDoorContact(door, other, p, indoorLoops);
+                            if (contact != null) destination = other;
+                        }
                     }
-                }
-                if (contact == null || !IrInsideSegment(destination, contact, indoorLoops))
-                {
-                    // 外開門：門扇在牆外側，室內碰不到門實體 → 終點改取門洞室內側邊緣
-                    // （由室內側目的點朝門中心直走，仍在室內範圍內的最遠點）
-                    var far = destination + (p - destination) * 2;
-                    double lo = 0, hi = 1;
-                    for (int it = 0; it < 30; it++)
+                    if (contact == null || !IrInsideSegment(destination, contact, indoorLoops))
                     {
-                        double mid = (lo + hi) / 2;
-                        if (IrInsideSegment(destination, destination + (far - destination) * mid, indoorLoops)) lo = mid; else hi = mid;
+                        // 外開門：門扇在牆外側，室內碰不到門實體 → 終點改取門洞室內側邊緣
+                        // （由室內側目的點朝門中心直走，仍在室內範圍內的最遠點）
+                        var far = destination + (p - destination) * 2;
+                        double lo = 0, hi = 1;
+                        for (int it = 0; it < 30; it++)
+                        {
+                            double mid = (lo + hi) / 2;
+                            if (IrInsideSegment(destination, destination + (far - destination) * mid, indoorLoops)) lo = mid; else hi = mid;
+                        }
+                        var edge = destination + (far - destination) * lo;
+                        if (edge.DistanceTo(destination) < 0.01 / 0.3048)
+                        { warnings.Add($"門 {label} 找不到室內可達的門實體接點"); continue; }
+                        contact = edge;
+                        warnings.Add($"門 {label} 為外開門（室內碰不到門扇），終點改取門洞室內側邊緣");
                     }
-                    var edge = destination + (far - destination) * lo;
-                    if (edge.DistanceTo(destination) < 0.01 / 0.3048)
-                    { warnings.Add($"門 {label} 找不到室內可達的門實體接點"); continue; }
-                    contact = edge;
-                    warnings.Add($"門 {label} 為外開門（室內碰不到門扇），終點改取門洞室內側邊緣");
+                    exits.Add(new IrExit { Door = door, Dest = destination, Contact = contact, Label = label,
+                        OpeningId = host?.CurtainGrid != null ? host.Id : door.Id });
                 }
-                exits.Add(new IrExit { Door = door, Dest = destination, Contact = contact, Label = label,
-                    OpeningId = host?.CurtainGrid != null ? host.Id : door.Id });
             }
             // 2b. 樓梯 → 目的點：抵達本層的梯段端點（梯段下端往外 0.3m／上端往前 0.3m）
-            if (useStairs)
+            if (stairUse != "none")
             {
                 double tol = 0.3 * IR_M_TO_FT;
                 foreach (var st in new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_Stairs).WhereElementIsNotElementType().OfType<Stairs>())
@@ -755,12 +779,18 @@ namespace RevitMCP.Core
                         XYZ p0 = path[0].GetEndPoint(0), p1 = path[path.Count - 1].GetEndPoint(1);
                         XYZ d0 = (path[0].GetEndPoint(1) - p0); d0 = new XYZ(d0.X, d0.Y, 0).Normalize();
                         XYZ d1 = (p1 - path[path.Count - 1].GetEndPoint(0)); d1 = new XYZ(d1.X, d1.Y, 0).Normalize();
-                        if (Math.Abs(sb + run.BaseElevation - z) <= tol) stDest = new XYZ(p0.X, p0.Y, z) - d0 * tol;      // 往上的梯段起點
-                        else if (Math.Abs(sb + run.TopElevation - z) <= tol) stDest = new XYZ(p1.X, p1.Y, z) + d1 * tol; // 往下來的梯段終點
-                        if (stDest != null)
+                        bool upHere = Math.Abs(sb + run.BaseElevation - z) <= tol;   // 本層為梯段下端 → 往上梯段
+                        bool downHere = Math.Abs(sb + run.TopElevation - z) <= tol;  // 本層為梯段上端 → 往下梯段
+                        if (upHere && (stairUse == "up" || stairUse == "any"))
                         {
-                            stairContact = IrRunContact(run, Math.Abs(sb + run.BaseElevation - z) <= tol ?
-                                new XYZ(p0.X, p0.Y, z) : new XYZ(p1.X, p1.Y, z), z);
+                            stDest = new XYZ(p0.X, p0.Y, z) - d0 * tol;
+                            stairContact = IrRunContact(run, new XYZ(p0.X, p0.Y, z), z);
+                            break;
+                        }
+                        if (downHere && (stairUse == "down" || stairUse == "any"))
+                        {
+                            stDest = new XYZ(p1.X, p1.Y, z) + d1 * tol;
+                            stairContact = IrRunContact(run, new XYZ(p1.X, p1.Y, z), z);
                             break;
                         }
                     }
@@ -1034,7 +1064,7 @@ namespace RevitMCP.Core
 
             IdType? noteId = null;
             var groupIds = new List<IdType>();
-            int deletedTypes = 0;
+            int deletedTypes = 0, deletedNotes = 0; IdType? stackedGroup = null;
             if (!dryRun && drawPlans.Count > 0)
             {
                 using (var trans = TransactionHelper.Begin(doc, "自動步行距離檢討"))
@@ -1051,6 +1081,11 @@ namespace RevitMCP.Core
                         var oldTypes = new FilteredElementCollector(doc).OfClass(typeof(GroupType)).Cast<GroupType>()
                             .Where(gt => rx.IsMatch(gt.Name ?? "")).Select(gt => gt.Id).ToList();
                         if (oldTypes.Count > 0) { doc.Delete(oldTypes); deletedTypes = oldTypes.Count; }
+                        // 舊的步行距離檢討文字（未包 Group，重跑會累積）
+                        string head = $"{titlePrefix} 步行距離檢討：".Trim();
+                        var oldNotes = new FilteredElementCollector(doc, view.Id).OfClass(typeof(TextNote)).Cast<TextNote>()
+                            .Where(t => (t.Text ?? "").Split('\r', '\n')[0].Trim() == head).Select(t => t.Id).ToList();
+                        if (oldNotes.Count > 0) { doc.Delete(oldNotes); deletedNotes = oldNotes.Count; }
                     }
                     var type = ResolveTextNoteType(doc, parameters["textNoteTypeId"]?.Value<IdType>(), parameters["textNoteTypeName"]?.Value<string>(), warnings);
                     foreach (var dp in drawPlans)
@@ -1096,9 +1131,15 @@ namespace RevitMCP.Core
                     if (place)
                     {
                         double paper = view.Scale / 1000.0;
-                        double tx = (parameters["textX"]?.Value<double>() / 1000.0) ?? (maxX + 10 * paper);
-                        double ty = (parameters["textY"]?.Value<double>() / 1000.0) ?? maxY;
-                        noteId = IrCreateText(doc, view, M2Ft(tx, ty), string.Join("\r", all), type.Id).Id.GetIdValue();
+                        // 圖的右側：本層所有牆最右緣 + 紙面 10mm，頂端對齊（隔間牆數量計算接在下方、靠左對齊）
+                        var ext = A2PlanExtentM(doc, level, view);
+                        double tx = (parameters["textX"]?.Value<double>() / 1000.0) ?? (ext.MaxX + 10 * paper);
+                        double ty = (parameters["textY"]?.Value<double>() / 1000.0) ?? ext.MaxY;
+                        var walkNote = IrCreateText(doc, view, M2Ft(tx, ty), string.Join("\r", all), type.Id);
+                        noteId = walkNote.Id.GetIdValue();
+                        // 隔間牆數量計算文字移到下方、靠左對齊
+                        if (parameters["stackPartitionText"]?.Value<bool>() ?? true)
+                            stackedGroup = A2StackPartitionBelow(doc, view, walkNote, parameters["partitionGroupName"]?.Value<string>() ?? $"{level.Name}_隔間牆數量計算");
                     }
                     trans.Commit();
                 }
@@ -1110,6 +1151,8 @@ namespace RevitMCP.Core
                 ViewName = view.Name,
                 DryRun = dryRun,
                 RoomCount = targets.Count,
+                EvacuationLevel = evacLevel?.Name,
+                StairDirectionUsed = stairUse,
                 ExcludedRooms = excluded.Select(r => $"{r.Number} {r.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString()}").ToList(),
                 Exits = exits.Select(e => new { ElementId = e.Door.Id.GetIdValue(), e.Kind, e.Label, DestMm = new[] { Math.Round(e.Dest.X * 304.8), Math.Round(e.Dest.Y * 304.8) } }).ToList(),
                 WalkingLimitM = walkLimit,
@@ -1118,6 +1161,8 @@ namespace RevitMCP.Core
                 TextNoteId = noteId,
                 GroupIds = groupIds,
                 DeletedOldGroupTypes = deletedTypes,
+                DeletedOldReviewNotes = deletedNotes,
+                StackedPartitionGroupId = stackedGroup,
                 Paths = results,
                 Warnings = warnings,
                 Diagnostics = diagnostics

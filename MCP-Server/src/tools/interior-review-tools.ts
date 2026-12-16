@@ -132,7 +132,7 @@ export const interiorReviewTools: Tool[] = [
         title: "逃生門自動步行距離／重複步距檢討",
         description:
             "Automatic walking-distance review (室裝審查 A2 步行距離、重複步距) with no hand-drawn paths. In a floor plan view: rooms with the Yes/No parameter `室裝申請範圍`=Yes " +
-            "and `居室`=Yes in the visible plan are the start rooms; exits = doors with the instance Yes/No parameter `逃生門`=Yes (destination = the door's outer side) plus, with useStairs (default true), every Stairs element that reaches this level (foot of an up-run / head of a down-run). " +
+            "and `居室`=Yes in the visible plan are the start rooms; exits = doors with the instance Yes/No parameter `逃生門`=Yes (the route ends where it first touches the door on the approach side — it never passes through the door and turns back) plus stairs per stairDirection: auto (default) = none on the evacuation level (1FL: doors only), head of a DOWN-run on floors above it, foot of an UP-run on floors below it. " +
             "Ignores furniture and furniture systems and draws straight line segments. Uses Revit Path of Travel (FindShortestPaths) from room boundary corners (inset) to find each room's farthest point and its shortest route to the nearest exit door; " +
             "repeated distance = path segments inside or crossing the start room. Draws Detail Lines (style `步行距離_主路徑`), an arrow toward the second exit (style `步行距離_方向箭頭`), " +
             "an `L<n>` tag, groups each path as `<樓層>_步行距離L<n>(<房號>往<出口>)` and places the review Text Note. Run dryRun=true first.",
@@ -143,7 +143,9 @@ export const interiorReviewTools: Tool[] = [
                 roomIds: { type: "array", items: { type: "number" }, description: "選填：限縮可見起點，仍須同時勾選室裝申請範圍與居室。" },
                 roomParameterName: { type: "string", description: "房間申請範圍 Yes/No 參數名，預設 `室裝申請範圍`。" },
                 exitDoorParameterName: { type: "string", description: "門 Instance Yes/No 參數名，預設 `逃生門`。" },
-                useStairs: { type: "boolean", description: "同時以抵達本層的樓梯為終點（往上梯段起點前 0.3m、往下梯段終點後 0.3m；與同名梯間的逃生門重複時保留門），預設 true。" },
+                useStairs: { type: "boolean", description: "false＝不取樓梯（同 stairDirection:none），預設 true。" },
+                stairDirection: { type: "string", enum: ["auto", "down", "up", "any", "none"], description: "樓梯終點方向。auto（預設）：避難層不取樓梯、避難層以上只取往下梯段（梯段上端後 0.3m）、避難層以下只取往上梯段（梯段下端前 0.3m）。與同名梯間的逃生門重複時保留門。" },
+                evacuationLevelName: { type: "string", description: "避難層名稱，預設名稱為 1F/1FL 的樓層（無則取標高最接近 0 者）。" },
                 excludeRoomNameKeywords: { type: "array", items: { type: "string" }, description: "額外排除的室名關鍵字，預設空清單。" },
                 walkingLimitM: { type: "number", description: "步行距離限值（m），預設 50。" },
                 repeatLimitM: { type: "number", description: "重複步距限值（m），預設 25。" },
@@ -158,7 +160,9 @@ export const interiorReviewTools: Tool[] = [
                 labelPaths: { type: "boolean", description: "在起點放 `L<n>` 文字，預設 true。" },
                 labelSegments: { type: "boolean", description: "在主路徑每段中點標註長度(m,2 位小數,與計算式各項一致),文字與線段平行,預設 true。" },
                 segmentLabelSuffix: { type: "string", description: "線段長度標註後綴,預設空字串(例:\"m\")。" },
-                clearExisting: { type: "boolean", description: "先刪除同前綴的舊 GroupType（含其實例），預設 true。" },
+                clearExisting: { type: "boolean", description: "先刪除同前綴的舊 GroupType（含其實例）與同標題的舊步行距離檢討文字，預設 true。" },
+                stackPartitionText: { type: "boolean", description: "建立步行距離文字（圖的右側）後，把同視圖的 `<樓層>_隔間牆數量計算` Group 移到其下方、靠左對齊，預設 true。" },
+                partitionGroupName: { type: "string", description: "隔間牆數量計算 Group 名，預設 `<樓層>_隔間牆數量計算`。" },
                 titlePrefix: { type: "string", description: "檢討標題前綴，預設樓層名。" },
                 placeTextNote: { type: "boolean", description: "是否建立檢討 Text Note，預設 true。" },
                 createMissingLineStyles: { type: "boolean", description: "線型不存在時建立 Lines 子類別（主路徑紅色線寬 5、箭頭紅色線寬 2），預設 true。" },
@@ -248,24 +252,41 @@ export const interiorReviewTools: Tool[] = [
         name: "create_partition_wall_review",
         title: "隔間牆尺寸標記、數量計算（室裝 A2）",
         description:
-            "In a post-renovation floor plan: pick partition walls (Wall Type name contains includeTypeKeywords, default [\"隔間\"]; type-name suffix `__WallCut__WallCustom_xxx` is stripped for grouping), " +
-            "created in the view's phase (newOnly) and bordering a room with `室裝申請範圍`=Yes. Places a centre-line dimension per straight wall (reference = invisible detail line on the wall location line) " +
+            "In a post-renovation floor plan: pick partition walls (every wall type by default, narrowed by includeTypeKeywords/excludeTypeKeywords/excludeTypeNames — pass the same excludeTypeNames as create_scope_wall_legend for finish layers / trim boards; type-name suffixes `__WallCut/__WallCustom/__WallGray…` are stripped for grouping), " +
+            "created in the view's phase (newOnly) and bordering a room with `室裝申請範圍`=Yes. Places a dimension per straight wall between the wall's own two end faces (net length; lengthMode net, default; no reference lines) and the calculation uses the same net lengths " +
             "and one Text Note per level: per type `<說明>：`, `(11.58+2.43)*3.84=53.88㎡*2=107.76㎡` (double-sided; single-sided keywords skip *2), `合計：xx.xx㎡`. 說明 = Wall Type Description or the type name. Run dryRun=true first.",
         inputSchema: {
             type: "object",
             properties: {
                 viewId: { type: "number", description: "裝修後平面視圖 ID，預設作用中視圖。" },
-                includeTypeKeywords: { type: "array", items: { type: "string" }, description: "Wall Type 名稱需含的關鍵字，預設 [\"隔間\"]。" },
+                includeTypeKeywords: { type: "array", items: { type: "string" }, description: "Wall Type 名稱需含的關鍵字；預設空＝全部（配合 newOnly 即規劃階段所有 Type）。" },
                 excludeTypeKeywords: { type: "array", items: { type: "string" }, description: "排除關鍵字。" },
-                typeNameStripRegex: { type: "string", description: "分組前自 Type 名移除的後綴 regex，預設 `__Wall(Cut|Custom).*$`。" },
+                excludeTypeNames: { type: "array", items: { type: "string" }, description: "排除的 Type 名稱（去後綴後完全相符），與圖例相同的薄型完成面/立板清單。" },
+                typeNameStripRegex: { type: "string", description: "分組前自 Type 名移除的後綴 regex，預設 `__Wall(Cut|Custom|Gray).*$`。" },
                 singleSidedKeywords: { type: "array", items: { type: "string" }, description: "單面計算（不乘 2）的 Type 關鍵字，預設 [\"單面\",\"面層\",\"吸音\"]。" },
                 newOnly: { type: "boolean", description: "只取建立階段＝視圖階段的牆（新設），預設 true。" },
                 restrictToApplicationRooms: { type: "boolean", description: "只取兩側任一側為 `室裝申請範圍`=Yes 房間的牆，預設 true。" },
                 roomParameterName: { type: "string", description: "房間 Yes/No 參數名，預設 `室裝申請範圍`。" },
                 drawDimensions: { type: "boolean", description: "是否標牆心尺寸，預設 true。" },
                 dimensionTypeName: { type: "string", description: "標註類型名稱（cm、建築 tick）；未給用預設。" },
+                relocateWalkingText: { type: "boolean", description: "未給 textX/textY 時，先把視圖中最新一份 `<樓層> 步行距離檢討：` 文字搬到圖的右側，計算式接在其下方靠左對齊，預設 true。" },
+                deleteDuplicateWalkingText: { type: "boolean", description: "刪除較舊的重複步行距離檢討文字（DuplicateWalkingNoteIds），預設 false；先 dryRun 看清單。" },
+                dimensionOutward: { type: "boolean", description: "尺寸放在牆的房間外側,預設 true:無房間 > 非申請房間 > 申請房間;兩側同級時放面積較大的房間側。" },
                 dimensionOffsetMm: { type: "number", description: "尺寸線離牆面的紙面距離（mm），預設 4。" },
                 marker: { type: "string", description: "參照線 Comments 標記（重跑時清除），預設 `室裝_隔間牆尺寸`。" },
+                deductOpenings: {
+                    type: 'boolean',
+                    description: '扣除牆上門窗開口（Host=該牆、視圖階段存在），預設 true；直接寫進同列算式：`(5.15+4.52)*3.60-(0.90*2.10*3+1.20*2.10)=26.62㎡*2=53.24㎡`。',
+                },
+                openingSize: {
+                    type: 'string',
+                    enum: ['nominal', 'rough'],
+                    description: 'nominal（預設）= 門窗寬度*高度（與門窗表一致）；rough = 粗開口尺寸（無則用寬高）。',
+                },
+                lengthMode: { type: "string", enum: ["net", "center"], description: "net（預設）= 每道牆直接標自身兩端端面（淨長），計算式用淨長，不建任何參照線；找不到端面者（弧牆／斜接）不標並回報 NoNetEndWallIds。門窗封閉牆（infill，無底部約束參數）長高取實體範圍（InfillWalls）；牆上門窗以寬*高扣除（deductOpenings）；體積 0 的牆不計（ZeroSolidWallIds）。center = 牆心長度（舊版，需參照線）。" },
+                useWallEndFaces: { type: "boolean", description: "兩端端面皆落在牆定位線端點（1mm）時直接標牆端面、不建參照線，預設 true；其餘牆才用參照線。結果回報 WallFaceDimensionCount／ReferenceLineDimensionCount。" },
+                referenceLineStyleName: { type: "string", description: "center 模式參照線線型（Lines 子類別，缺少時建立）；未給用 `<Invisible lines>`。" },
+                hideReferenceLineStyle: { type: "boolean", description: "center 模式：在視圖 V/G 關閉參照線線型子類別，預設 false。注意：實測參照線被隱藏時參照它的尺寸也會消失。" },
                 groupName: { type: "string", description: "計算式 Text Note 的 Group 名，預設 `<樓層>_隔間牆數量計算`。" },
                 clearExisting: { type: "boolean", description: "先刪除舊的參照線（連帶尺寸）與同名 Group，預設 true。" },
                 titlePrefix: { type: "string", description: "標題前綴，預設樓層名。" },
@@ -323,22 +344,32 @@ export const interiorReviewTools: Tool[] = [
         name: "create_scope_wall_legend",
         title: "裝修範圍、隔間牆圖例表格（室裝 A2）",
         description:
-            "Build a Legend view table (圖例｜說　明): rows 申請範圍 (Filled Region Type `室裝_申請範圍`) → 非申請範圍 (`室裝_非申請範圍`) → 原有 walls → 新設 walls used in the plan view " +
-            "(Wall Type name contains includeTypeKeywords, default [\"隔間\"]). Region swatches are Filled Regions; wall swatches copy an existing Legend Component and switch it to the wall type (plan view), so hatch comes from the project's Wall Type settings. " +
-            "Text = Wall Type Description or type name, prefixed 原有/新設. Duplicates an existing Legend as the new view (Revit API cannot create legends from nothing); reruns clear and redraw. Run dryRun=true first.",
+            "Build a Legend view table (圖例｜說　明): rows 申請範圍 (Filled Region Type `室裝_申請範圍`) → 非申請範圍 (`室裝_非申請範圍`) → ONE row 既有隔間牆 for all existing walls (any type; swatch is a Legend Component overridden in the legend view to solid gray RGB 160, no type/material change) → one row per 新設 wall type used in the plan view " +
+            "(every type whose walls were created in the view phase; narrow with includeTypeKeywords/excludeTypeKeywords). NewWallTypes lists each new type with WidthMm, Layers, Function, Description and ThinCandidate (width <= thinWidthMm, default 50) so the agent can judge pure finish layers / trim boards and drop them via excludeTypeNames (record the judgement). Region swatches are Filled Regions; new-wall swatches copy an existing Legend Component and switch it to the wall type actually used in the plan (plan view), so hatch comes from the project's Wall Type settings. New walls also get a per-element view override in the plan view (and the same on their legend swatches): cut BACKGROUND = solid fill RGB(255,128,0) (overrideNewWallBackground/newWallBackgroundColor); types and materials are never changed. " +
+            "New-wall rows list only types whose Wall Function is in newWallFunctions (default [\"Interior\"]; others are reported in FunctionExcludedTypes and any earlier orange cut-background override on them is cleared). " +
+            "Cut pattern check: each new wall type's principal-layer material cut FOREGROUND pattern must be set and differ in FORM between types (form = line angles + solid/dashed; the same form at a different spacing, density or colour counts as a duplicate); results in CutPatternCheck/DuplicateCutPatterns. If the check fails the legend is not created (Blocked=true) unless allowDuplicateCutPatterns=true — ask the user to set patterns or, with consent, run set_wall_type_cut_patterns (patternMode Hatch or Custom cutForeground). " +
+            "Text = Wall Type Description or type name, prefixed 新設. Duplicates an existing Legend as the new view (Revit API cannot create legends from nothing); reruns clear and redraw. Run dryRun=true first.",
         inputSchema: {
             type: "object",
             properties: {
                 viewId: { type: "number", description: "裝修後平面視圖 ID（讀取使用中的牆），預設作用中視圖。" },
                 legendName: { type: "string", description: "Legend 名稱，預設 `圖例_隔間牆_<樓層>`。" },
                 seedLegendName: { type: "string", description: "要複製的 Legend；未給則取元素最少者。" },
-                includeTypeKeywords: { type: "array", items: { type: "string" }, description: "預設 [\"隔間\"]。" },
+                includeTypeKeywords: { type: "array", items: { type: "string" }, description: "預設空＝視圖階段建立的所有牆 Type。" },
+                excludeTypeNames: { type: "array", items: { type: "string" }, description: "排除的新設 Type 名稱（去後綴後完全相符），用於 Agent 判定的完成面/立板等薄型牆。" },
+                newWallFunctions: { type: "array", items: { type: "string" }, description: "新設牆只列 Wall Type 功能（WallFunction 名稱：Interior/Exterior/Foundation/Retaining/Soffit/CoreShaft）在此清單者；預設 [\"Interior\"]；空陣列＝不篩選。" },
+                thinWidthMm: { type: "number", description: "NewWallTypes.ThinCandidate 門檻（mm），預設 50。" },
                 excludeTypeKeywords: { type: "array", items: { type: "string" } },
-                typeNameStripRegex: { type: "string", description: "預設 `__Wall(Cut|Custom).*$`。" },
+                typeNameStripRegex: { type: "string", description: "預設 `__Wall(Cut|Custom|Gray).*$`。" },
                 applicationRegionTypeName: { type: "string", description: "預設 `室裝_申請範圍`。" },
                 nonApplicationRegionTypeName: { type: "string", description: "預設 `室裝_非申請範圍`。" },
                 applicationText: { type: "string", description: "預設 `本案申請範圍`。" },
                 nonApplicationText: { type: "string", description: "預設 `非本案申請範圍`。" },
+                existingWallText: { type: "string", description: "既有牆列說明，預設 `既有隔間牆`。" },
+                existingWallColor: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "既有牆圖塊灰色 [R,G,B]，預設 [160,160,160]（同 set_wall_type_cut_patterns GraySolid）。" },
+                overrideNewWallBackground: { type: "boolean", description: "新設牆剖切背景以平面視圖 Override by Element 設為實心填滿（不改 Type），圖例圖塊同步；預設 true。" },
+                newWallBackgroundColor: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "新設牆剖切背景實心顏色 [R,G,B]，預設 [255,128,0]。" },
+                allowDuplicateCutPatterns: { type: "boolean", description: "新設牆 Type 剖切前景重複/未設定時仍強制建立，預設 false（檢查未過即不建立）。" },
                 symbolColumnMm: { type: "number", description: "圖例欄寬（紙面 mm），預設 30。" },
                 textColumnMm: { type: "number", description: "說明欄寬（紙面 mm），預設 110。" },
                 rowHeightMm: { type: "number", description: "列高（紙面 mm），預設 12。" },

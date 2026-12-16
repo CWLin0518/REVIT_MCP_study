@@ -54,32 +54,34 @@ namespace RevitMCP.Core
             public string PatternName { get { return "MCP_WallCut_P" + Index.ToString("00") + "_" + Label; } }
         }
 
-        // Ordered for print legibility: the clearest, most mutually distinct hatches come first.
+        // Ordered for print legibility: the most mutually distinct FORMS come first.
+        // Allocation skips any spec whose form (line angles + dashed/solid, spacing ignored) is already in use,
+        // so spacing-only variants (e.g. Diag45_1.5mm vs Diag45_3.0mm) are never given to two different types.
         // Paper spacing never drops below 1.5 mm.
         private static readonly WallCutHatchSpec[] WallCutPalette =
         {
             WallCutSpec(1, "Diag45_1.5mm", new[] { 45.0, 1.5 }),
             WallCutSpec(2, "Diag135_1.5mm", new[] { 135.0, 1.5 }),
             WallCutSpec(3, "Cross45_2.0mm", new[] { 45.0, 2.0 }, new[] { 135.0, 2.0 }),
-            WallCutSpec(4, "Diag45_3.0mm", new[] { 45.0, 3.0 }),
-            WallCutSpec(5, "Diag135_3.0mm", new[] { 135.0, 3.0 }),
-            WallCutSpec(6, "Cross45_3.5mm", new[] { 45.0, 3.5 }, new[] { 135.0, 3.5 }),
+            WallCutSpec(13, "Grid_2.0mm", new[] { 0.0, 2.0 }, new[] { 90.0, 2.0 }),
+            WallCutSpec(15, "Horiz_1.5mm", new[] { 0.0, 1.5 }),
+            WallCutSpec(16, "Vert_1.5mm", new[] { 90.0, 1.5 }),
+            WallCutSpec(14, "Tri_3.0mm", new[] { 0.0, 3.0 }, new[] { 60.0, 3.0 }, new[] { 120.0, 3.0 }),
+            WallCutSpec(11, "Dash45_2.0mm", new[] { 45.0, 2.0, 1.5, 0.75 }),
+            WallCutSpec(12, "Dash135_2.0mm", new[] { 135.0, 2.0, 1.5, 0.75 }),
+            WallCutSpec(17, "Cross30_2.0mm", new[] { 30.0, 2.0 }, new[] { 120.0, 2.0 }),
+            WallCutSpec(18, "Cross60_2.0mm", new[] { 60.0, 2.0 }, new[] { 150.0, 2.0 }),
+            WallCutSpec(22, "TriRotated_3.0mm", new[] { 30.0, 3.0 }, new[] { 90.0, 3.0 }, new[] { 150.0, 3.0 }),
+            WallCutSpec(19, "Dash30_2.0mm", new[] { 30.0, 2.0, 1.5, 0.75 }),
+            WallCutSpec(20, "Dash60_2.0mm", new[] { 60.0, 2.0, 1.5, 0.75 }),
             WallCutSpec(7, "Diag30_2.0mm", new[] { 30.0, 2.0 }),
             WallCutSpec(8, "Diag60_2.0mm", new[] { 60.0, 2.0 }),
             WallCutSpec(9, "Diag120_2.0mm", new[] { 120.0, 2.0 }),
             WallCutSpec(10, "Diag150_2.0mm", new[] { 150.0, 2.0 }),
-            WallCutSpec(11, "Dash45_2.0mm", new[] { 45.0, 2.0, 1.5, 0.75 }),
-            WallCutSpec(12, "Dash135_2.0mm", new[] { 135.0, 2.0, 1.5, 0.75 }),
-            WallCutSpec(13, "Grid_2.0mm", new[] { 0.0, 2.0 }, new[] { 90.0, 2.0 }),
-            WallCutSpec(14, "Tri_3.0mm", new[] { 0.0, 3.0 }, new[] { 60.0, 3.0 }, new[] { 120.0, 3.0 }),
-            WallCutSpec(15, "Horiz_1.5mm", new[] { 0.0, 1.5 }),
-            WallCutSpec(16, "Vert_1.5mm", new[] { 90.0, 1.5 }),
-            WallCutSpec(17, "Cross30_2.0mm", new[] { 30.0, 2.0 }, new[] { 120.0, 2.0 }),
-            WallCutSpec(18, "Cross60_2.0mm", new[] { 60.0, 2.0 }, new[] { 150.0, 2.0 }),
-            WallCutSpec(19, "Dash30_2.0mm", new[] { 30.0, 2.0, 1.5, 0.75 }),
-            WallCutSpec(20, "Dash60_2.0mm", new[] { 60.0, 2.0, 1.5, 0.75 }),
+            WallCutSpec(4, "Diag45_3.0mm", new[] { 45.0, 3.0 }),
+            WallCutSpec(5, "Diag135_3.0mm", new[] { 135.0, 3.0 }),
+            WallCutSpec(6, "Cross45_3.5mm", new[] { 45.0, 3.5 }, new[] { 135.0, 3.5 }),
             WallCutSpec(21, "Grid_3.5mm", new[] { 0.0, 3.5 }, new[] { 90.0, 3.5 }),
-            WallCutSpec(22, "TriRotated_3.0mm", new[] { 30.0, 3.0 }, new[] { 90.0, 3.0 }, new[] { 150.0, 3.0 }),
             WallCutSpec(23, "Horiz_3.0mm", new[] { 0.0, 3.0 }),
             WallCutSpec(24, "Vert_3.0mm", new[] { 90.0, 3.0 }),
         };
@@ -87,6 +89,31 @@ namespace RevitMCP.Core
         private static readonly WallCutHatchSpec WallCutConcrete =
             WallCutSpec(90, "Concrete", new[] { 0.0, 2.7, 0.45, 2.2 },
                 new[] { 60.0, 3.1, 0.65, 2.6 }, new[] { 120.0, 2.3, 0.35, 2.6 });
+
+        /// <summary>Hatch form key ignoring spacing/density/colour: sorted line angles (mod 180) with a dashed flag; solid fill = "Solid".</summary>
+        internal static string WallCutFormKey(FillPattern fp)
+        {
+            if (fp == null) return null;
+            if (fp.IsSolidFill) return "Solid";
+            var parts = fp.GetFillGrids()
+                .Select(g => WallCutAngleKey(g.Angle * 180.0 / Math.PI) + (g.GetSegments().Count > 0 ? "d" : ""))
+                .Distinct().OrderBy(x => x, StringComparer.Ordinal);
+            return string.Join("|", parts);
+        }
+
+        private static string WallCutFormKey(WallCutHatchSpec spec)
+        {
+            return string.Join("|", spec.Grids
+                .Select(g => WallCutAngleKey(g[0]) + (g.Length >= 4 ? "d" : ""))
+                .Distinct().OrderBy(x => x, StringComparer.Ordinal));
+        }
+
+        private static string WallCutAngleKey(double deg)
+        {
+            int a = (int)Math.Round(deg) % 180;
+            if (a < 0) a += 180;
+            return a.ToString("000");
+        }
 
         private static WallCutHatchSpec GetWallCutSpec(int index)
         {
@@ -352,11 +379,13 @@ namespace RevitMCP.Core
             // ---------- Pattern index allocation (deterministic, document-wide distinct) ----------
             foreach (WallCutTypePlan plan in plans.Where(p => p.Mode == "InPlace" || p.Mode == "Isolate"))
             {
-                WallCutHatchSpec spec = concrete ? WallCutConcrete : WallCutPalette.FirstOrDefault(s => !usedIndices.Contains(s.Index));
+                // Distinct FORM, not just distinct index: a spacing-only variant of a used hatch counts as used.
+                var usedForms = new HashSet<string>(usedIndices.Select(GetWallCutSpec).Where(x => x != null).Select(x => WallCutFormKey(x)), StringComparer.Ordinal);
+                WallCutHatchSpec spec = concrete ? WallCutConcrete : WallCutPalette.FirstOrDefault(s => !usedIndices.Contains(s.Index) && !usedForms.Contains(WallCutFormKey(s)));
                 if (spec == null)
                 {
                     plan.Mode = "Blocked";
-                    blockers.Add($"Wall type '{plan.SourceType.Name}': all {WallCutPalette.Length} print-legible hatches are already used in this document.");
+                    blockers.Add($"Wall type '{plan.SourceType.Name}': all {WallCutPalette.Length} print-legible hatch forms are already used in this document (spacing-only variants count as the same form).");
                     continue;
                 }
                 usedIndices.Add(spec.Index);

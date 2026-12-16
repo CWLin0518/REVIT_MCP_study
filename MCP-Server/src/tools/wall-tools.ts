@@ -263,7 +263,7 @@ export const wallTools: Tool[] = [
             properties: {
                 viewId: { type: "integer", minimum: 1, description: "樓層平面視圖 Element ID。Hatch/GraySolid/Concrete 必填（不使用目前視圖）；Custom 時視同 viewIds 的一員" },
                 phaseName: { type: "string", minLength: 1, description: "建立階段名稱，須與 Phase 名稱完全相同（區分大小寫）。Hatch/Concrete：處理等於此階段的牆；GraySolid：處理有效且不等於此階段的牆（以上三模式必填）；Custom：選填，只處理建立階段等於此階段的牆" },
-                patternMode: { type: "string", enum: ["Hatch", "GraySolid", "Concrete", "Custom"], default: "Hatch", description: "Hatch：每類型不同製圖填充；GraySolid：其他階段牆使用灰色實心；Concrete：指定建立階段的 RC 牆使用混凝土剖面填充；Custom：自訂剖切前景/背景圖案與顏色。" },
+                patternMode: { type: "string", enum: ["Hatch", "GraySolid", "Concrete", "Custom"], default: "Hatch", description: "Hatch：每類型不同「型式」製圖填充（線角度＋實線/虛線；只差間距的變體視為同型式，不會配給不同類型）；GraySolid：其他階段牆使用灰色實心；Concrete：指定建立階段的 RC 牆使用混凝土剖面填充；Custom：自訂剖切前景/背景圖案與顏色。" },
                 viewIds: { type: "array", items: { type: "integer", minimum: 1 }, description: "Custom：一或多個樓層平面視圖 ID，範圍為各視圖可見基本牆的聯集" },
                 wallIds: { type: "array", items: { type: "integer", minimum: 1 }, description: "Custom：明確指定的基本牆實例 ID（非基本牆即阻擋）" },
                 wallTypeIds: { type: "array", items: { type: "integer", minimum: 1 }, description: "Custom：基本牆類型 ID；範圍為該類型在全文件的所有實例。所有實例都在範圍內（含零實例）時直接修改類型本身" },
