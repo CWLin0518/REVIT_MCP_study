@@ -74,6 +74,8 @@ metadata:
 流程：
 1. `dryRun: true` 先看計算式與警告。
 2. 正式建立：新 Drafting View（預設 `<樓層>_面積計算`，1:100），內容依模型 XY 原位繪製：
+   - 整層單線底圖（source=room，`includeContextRooms` 預設 true）：同樓層同建立階段的其他 Room（或 `contextViewId` 平面視圖可見的 Room）也畫牆心單線；非申請範圍（`室裝申請範圍`≠Yes）加斜線 Filled Region（`nonApplicationFilledRegionTypeName`，預設 `室裝_非申請範圍`，找不到不自動建立；邊線設不可見線型）。這些 Room 不編號、不標邊長、不列計算式；與已畫線重疊的線段不重複繪製。
+   - levelName（未給 elementIds）只取 `室裝申請範圍`=Yes 的 Room，限單一階段（`phaseName`，預設最後階段）。
    - 外框 Detail Line（`lineStyleName`）＋分割線（`splitLineStyleName`，已扣除與外框重疊的部分，避免重疊線）。
    - 每塊中央圓圈編號：預設 Text Note `①`；若有圓圈編號 Generic Annotation，給 `numberSymbolFamilyName`＋`numberParameterName`。
    - 邊長：Text Note（cm，整數），沿邊置中、朝塊內偏移 2.5 mm（圖面），垂直邊文字轉 90°。三角形／梯形的「高」放在塊內的高度位置。

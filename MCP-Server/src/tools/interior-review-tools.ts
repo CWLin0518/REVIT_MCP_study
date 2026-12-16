@@ -68,6 +68,7 @@ export const interiorReviewTools: Tool[] = [
         description:
             "Create a Drafting View area-calculation drawing (室裝審查 A2 面積計算 / A3 天花材料數量計算): single-line boundary + split lines (Detail Lines), a circled number ①② at each piece centre (Text Note, or a Generic Annotation family if given), " +
             "edge lengths in cm as rotated Text Notes, and one calculation Text Note: title, `1. 12.00*8.50=102.00` …, `申請面積合計：xxx.xx ㎡` (rooms) or per Ceiling Type `<Type> 面積計算：` … `合計：xx.xx㎡`. " +
+            "source=room also draws the whole level (other rooms of the same level/phase, or those visible in contextViewId) as single-line wall-centre outlines, with non-application rooms filled by the `室裝_非申請範圍` hatch Filled Region (includeContextRooms, default true). " +
             "Use dryRun=true to preview the formula text without touching the model.",
         inputSchema: {
             type: "object",
@@ -75,7 +76,11 @@ export const interiorReviewTools: Tool[] = [
                 source: { type: "string", enum: ["room", "ceiling"], description: "來源：room（Room 牆心邊界，預設）或 ceiling（Ceiling 邊界，依 Type 分組）。" },
                 elementIds: { type: "array", items: { type: "number" }, description: "Room 或 Ceiling ElementId 清單。與 levelName 擇一。" },
                 mergeRoomBoundaries: { type: "boolean", description: "先合併同樓層同階段的申請範圍 Room，再保留孔洞與分離區塊分割計算。建議明列 elementIds 並先 dryRun。" },
-                levelName: { type: "string", description: "樓層名稱（取該層全部 Room／Ceiling）。" },
+                levelName: { type: "string", description: "樓層名稱。room：取該層 `室裝申請範圍`=Yes 的 Room（限單一階段，見 phaseName）；ceiling：該層全部 Ceiling。" },
+                phaseName: { type: "string", description: "room + levelName 時的 Room 建立階段，預設有申請範圍 Room 的最後階段（裝修後）。" },
+                includeContextRooms: { type: "boolean", description: "room：整層單線底圖，預設 true。同樓層同階段（或 contextViewId 可見）的其他 Room 也畫牆心單線，非申請範圍（`室裝申請範圍`≠Yes）加斜線 Filled Region；這些 Room 不編號、不標邊長、不列計算式。重疊線段不重複繪製。" },
+                contextViewId: { type: "number", description: "選填：底圖 Room 改取此平面視圖中可見的 Room（整個 view）。" },
+                nonApplicationFilledRegionTypeName: { type: "string", description: "非申請範圍斜線 Filled Region Type 名稱，預設 `室裝_非申請範圍`（找不到不自動建立，只警告）。" },
                 boundaryLocation: { type: "string", enum: ["Center", "Finish", "CoreCenter", "CoreBoundary"], description: "Room 邊界位置，預設 Center。" },
                 sweepAngleDeg: sweepAngleProp,
                 startNumber: { type: "number", description: "起始編號，預設 1。" },

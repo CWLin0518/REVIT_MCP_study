@@ -454,6 +454,9 @@ namespace RevitMCP.Core
 
             // --- 取得來源與分割 ---
             var srcItems = new List<IrSourceItem>();
+            var contextRooms = new List<Room>();
+            var ctxLoc = ParseBoundaryLocation(parameters["boundaryLocation"]?.Value<string>(), SpatialElementBoundaryLocation.Center);
+            string nonAppTypeName = parameters["nonApplicationFilledRegionTypeName"]?.Value<string>() ?? "室裝_非申請範圍";
             string defaultLevel = levelName;
             if (source == "ceiling")
             {
@@ -473,6 +476,19 @@ namespace RevitMCP.Core
                 if (p2["roomIds"] == null && p2["elementIds"] != null) p2["roomIds"] = p2["elementIds"];
                 var rooms = CollectInteriorRooms(doc, p2);
                 var loc = ParseBoundaryLocation(parameters["boundaryLocation"]?.Value<string>(), SpatialElementBoundaryLocation.Center);
+                if (ReadIdList(p2["roomIds"]).Count == 0)
+                {
+                    // levelName：只取 室裝申請範圍=Yes，且限單一階段（phaseName，預設最後階段）
+                    rooms = rooms.Where(r => IrIsApplicationRoom(r)).ToList();
+                    var phases = doc.Phases.Cast<Phase>().ToList();
+                    string phaseName = parameters["phaseName"]?.Value<string>();
+                    Phase ph = !string.IsNullOrWhiteSpace(phaseName)
+                        ? phases.FirstOrDefault(x => x.Name == phaseName) ?? throw new Exception($"找不到階段「{phaseName}」")
+                        : phases.LastOrDefault(x => rooms.Any(r => r.CreatedPhaseId == x.Id));
+                    if (ph != null) rooms = rooms.Where(r => r.CreatedPhaseId == ph.Id).ToList();
+                    if (rooms.Count == 0) throw new Exception("該樓層沒有勾選 室裝申請範圍 的 Room");
+                }
+                contextRooms = IrCollectContextRooms(doc, parameters, rooms, warnings);
                 bool merge = parameters["mergeRoomBoundaries"]?.Value<bool>() ?? false;
                 Solid merged = null;
                 if (merge && (rooms.Count == 0 || rooms.Any(r => r.LevelId != rooms[0].LevelId ||
@@ -561,6 +577,9 @@ namespace RevitMCP.Core
                     GroupTotals = groupTotals,
                     CalculationText = string.Join("\n", lines),
                     Pieces = piecesOut,
+                    ContextRoomCount = contextRooms.Count,
+                    NonApplicationRooms = contextRooms.Where(r => !IrIsApplicationRoom(r)).Select(r => GetRoomNumberName(r)).ToList(),
+                    NonApplicationFilledRegionType = contextRooms.Count > 0 ? nonAppTypeName : null,
                     Warnings = warnings
                 };
             }
@@ -576,6 +595,8 @@ namespace RevitMCP.Core
             string symbolParam = parameters["numberParameterName"]?.Value<string>() ?? "編號";
 
             int linesDrawn = 0, labelsDrawn = 0, numbersDrawn = 0;
+            var nonAppRegions = new List<object>();
+            var nonAppSkipped = new List<object>();
             ViewDrafting view;
             using (var trans = TransactionHelper.Begin(doc, "建立面積計算圖"))
             {
@@ -612,25 +633,67 @@ namespace RevitMCP.Core
                 }
 
                 double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+                var drawnSegs = new List<double[]>();
+                var drawnArcs = new List<double[]>();
+                void DrawEdge(InteriorAreaDecomposer.BEdge e)
+                {
+                    foreach (var pt in new[] { new[] { e.X0, e.Y0 }, new[] { e.X1, e.Y1 } })
+                    {
+                        minX = Math.Min(minX, pt[0]); minY = Math.Min(minY, pt[1]);
+                        maxX = Math.Max(maxX, pt[0]); maxY = Math.Max(maxY, pt[1]);
+                    }
+                    if (e.IsArc)
+                    {
+                        if (IrArcDrawn(drawnArcs, e)) return;
+                        drawnArcs.Add(new[] { e.Cx, e.Cy, e.R, e.X0, e.Y0, e.X1, e.Y1 });
+                        DetailCurve ac = IrDrawArc(doc, view, e);
+                        if (ac != null) { IrApplyLineStyle(doc, ac, boundaryStyle, warnings); linesDrawn++; }
+                        return;
+                    }
+                    foreach (var part in IrUncoveredParts(drawnSegs, e.X0, e.Y0, e.X1, e.Y1))
+                    {
+                        DetailCurve dc = IrDrawLine(doc, view, part[0], part[1], part[2], part[3]);
+                        if (dc != null) { IrApplyLineStyle(doc, dc, boundaryStyle, warnings); linesDrawn++; }
+                    }
+                    drawnSegs.Add(new[] { e.X0, e.Y0, e.X1, e.Y1 });
+                }
+
+                // 非申請範圍斜線 Filled Region（先建，線在其上）
+                if (contextRooms.Count > 0)
+                {
+                    var frType = new FilteredElementCollector(doc).OfClass(typeof(FilledRegionType)).Cast<FilledRegionType>()
+                        .FirstOrDefault(t => t.Name == nonAppTypeName);
+                    if (frType == null) warnings.Add($"找不到 Filled Region Type「{nonAppTypeName}」，非申請範圍未加斜線（不自動建立，請確認專案設定）。");
+                    ElementId invisibleId = frType == null ? null : IrFindInvisibleFilledRegionLineStyle(doc);
+                    foreach (var r in contextRooms.Where(x => !IrIsApplicationRoom(x)))
+                    {
+                        if (frType == null) break;
+                        var fr = IrCreateRoomRegionFlat(doc, view, frType.Id, r, ctxLoc, out string err);
+                        if (fr == null) { nonAppSkipped.Add(new { Room = GetRoomNumberName(r), Reason = err }); continue; }
+                        if (invisibleId != null) { try { fr.SetLineStyleId(invisibleId); } catch { } }
+                        nonAppRegions.Add(new { Room = GetRoomNumberName(r), FilledRegionId = fr.Id.GetIdValue() });
+                    }
+                    if (frType != null && invisibleId == null) warnings.Add("找不到 Filled Region 可用的不可見線型，斜線區邊線保留 Type 預設線型。");
+                }
+
                 foreach (var s in srcItems)
                 {
                     foreach (var loop in s.Dec.Loops)
-                        foreach (var e in loop)
-                        {
-                            DetailCurve dc = e.IsArc ? IrDrawArc(doc, view, e) : IrDrawLine(doc, view, e.X0, e.Y0, e.X1, e.Y1);
-                            if (dc != null) { IrApplyLineStyle(doc, dc, boundaryStyle, warnings); linesDrawn++; }
-                            foreach (var pt in new[] { new[] { e.X0, e.Y0 }, new[] { e.X1, e.Y1 } })
-                            {
-                                minX = Math.Min(minX, pt[0]); minY = Math.Min(minY, pt[1]);
-                                maxX = Math.Max(maxX, pt[0]); maxY = Math.Max(maxY, pt[1]);
-                            }
-                        }
+                        foreach (var e in loop) DrawEdge(e);
                     if (drawSplitLines)
                         foreach (var sl in s.Dec.SplitLines)
                         {
                             var dc = IrDrawLine(doc, view, sl[0], sl[1], sl[2], sl[3]);
                             if (dc != null) { IrApplyLineStyle(doc, dc, splitStyle, warnings); linesDrawn++; }
                         }
+                }
+
+                // 整層單線底圖：其他 Room 牆心邊界（與已畫線重疊部分略過）
+                foreach (var r in contextRooms)
+                {
+                    var cl = InteriorAreaDecomposer.FromCurveLoops(GetRoomLoops(r, ctxLoc), null);
+                    if (cl.Count == 0) { warnings.Add($"Room {GetRoomNumberName(r)} 無法取得邊界，底圖未畫。"); continue; }
+                    foreach (var loop in cl) foreach (var e in loop) DrawEdge(e);
                 }
 
                 foreach (var kv in numbered)
@@ -703,9 +766,126 @@ namespace RevitMCP.Core
                     CalculationTextNoteId = calcNote.Id.GetIdValue(),
                     CalculationText = string.Join("\n", lines),
                     Pieces = piecesOut,
+                    ContextRoomCount = contextRooms.Count,
+                    NonApplicationFilledRegions = nonAppRegions,
+                    NonApplicationSkipped = nonAppSkipped,
                     Warnings = warnings
                 };
             }
+        }
+
+        private static bool IrIsApplicationRoom(Room r)
+        {
+            var p = r.LookupParameter("室裝申請範圍");
+            return p != null && p.StorageType == StorageType.Integer && p.AsInteger() == 1;
+        }
+
+        /// <summary>整層單線底圖用的其他 Room：contextViewId 視圖可見者，否則同樓層同建立階段者（不含來源 Room）。</summary>
+        private List<Room> IrCollectContextRooms(Document doc, JObject parameters, List<Room> rooms, List<string> warnings)
+        {
+            bool include = parameters["includeContextRooms"]?.Value<bool>() ?? true;
+            if (!include || rooms.Count == 0) return new List<Room>();
+            var srcIds = new HashSet<ElementId>(rooms.Select(r => r.Id));
+            IdType ctxViewId = parameters["contextViewId"]?.Value<IdType>() ?? 0;
+            IEnumerable<Room> cand;
+            if (ctxViewId != 0)
+            {
+                if (!(doc.GetElement(ctxViewId.ToElementId()) is View)) throw new Exception($"找不到 contextViewId 視圖: {ctxViewId}");
+                cand = new FilteredElementCollector(doc, ctxViewId.ToElementId()).OfCategory(BuiltInCategory.OST_Rooms)
+                    .WhereElementIsNotElementType().Cast<Room>();
+            }
+            else
+            {
+                ElementId lvl = rooms[0].LevelId, ph = rooms[0].CreatedPhaseId;
+                cand = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_Rooms).WhereElementIsNotElementType()
+                    .Cast<Room>().Where(r => r.LevelId == lvl && r.CreatedPhaseId == ph);
+            }
+            var list = cand.Where(r => r.Area > 0 && !srcIds.Contains(r.Id))
+                .OrderBy(r => r.Number, StringComparer.OrdinalIgnoreCase).ToList();
+            var yesNotSource = list.Where(IrIsApplicationRoom).ToList();
+            if (yesNotSource.Count > 0)
+                warnings.Add($"以下 Room 勾選 室裝申請範圍 但未列入計算（只畫單線、不加斜線）：{string.Join("、", yesNotSource.Select(r => GetRoomNumberName(r)))}");
+            return list;
+        }
+
+        /// <summary>直線段扣除與已畫共線線段重疊的部分，回傳未覆蓋的子段（m）。</summary>
+        private static List<double[]> IrUncoveredParts(List<double[]> drawn, double x0, double y0, double x1, double y1)
+        {
+            const double tol = 0.001;
+            double dx = x1 - x0, dy = y1 - y0, len = Math.Sqrt(dx * dx + dy * dy);
+            var result = new List<double[]>();
+            if (len < tol) return result;
+            double ux = dx / len, uy = dy / len;
+            var covered = new List<double[]>();
+            foreach (var d in drawn)
+            {
+                double d0 = Math.Abs((d[0] - x0) * uy - (d[1] - y0) * ux);
+                double d1 = Math.Abs((d[2] - x0) * uy - (d[3] - y0) * ux);
+                if (d0 > tol || d1 > tol) continue;
+                double t0 = (d[0] - x0) * ux + (d[1] - y0) * uy, t1 = (d[2] - x0) * ux + (d[3] - y0) * uy;
+                double a = Math.Max(0, Math.Min(t0, t1)), b = Math.Min(len, Math.Max(t0, t1));
+                if (b - a > tol) covered.Add(new[] { a, b });
+            }
+            double cur = 0;
+            foreach (var c in covered.OrderBy(c => c[0]))
+            {
+                if (c[0] - cur > tol) result.Add(new[] { x0 + ux * cur, y0 + uy * cur, x0 + ux * c[0], y0 + uy * c[0] });
+                cur = Math.Max(cur, c[1]);
+            }
+            if (len - cur > tol) result.Add(new[] { x0 + ux * cur, y0 + uy * cur, x1, y1 });
+            return result;
+        }
+
+        private static bool IrArcDrawn(List<double[]> arcs, InteriorAreaDecomposer.BEdge e)
+        {
+            const double tol = 0.001;
+            bool Near(double ax, double ay, double bx, double by) => Math.Abs(ax - bx) < tol && Math.Abs(ay - by) < tol;
+            return arcs.Any(a => Near(a[0], a[1], e.Cx, e.Cy) && Math.Abs(a[2] - e.R) < tol &&
+                ((Near(a[3], a[4], e.X0, e.Y0) && Near(a[5], a[6], e.X1, e.Y1)) || (Near(a[3], a[4], e.X1, e.Y1) && Near(a[5], a[6], e.X0, e.Y0))));
+        }
+
+        private static ElementId IrFindInvisibleFilledRegionLineStyle(Document doc)
+        {
+            try
+            {
+                foreach (ElementId id in FilledRegion.GetValidLineStyleIdsForFilledRegion(doc))
+                {
+                    string n = doc.GetElement(id)?.Name ?? "";
+                    if (n.IndexOf("Invisible", StringComparison.OrdinalIgnoreCase) >= 0 || n.Contains("不可見")) return id;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>Room 邊界壓平至 Z=0 建 Filled Region（Drafting View）；依序嘗試原邊界、清理極短邊、內縮 2mm。</summary>
+        private FilledRegion IrCreateRoomRegionFlat(Document doc, View view, ElementId typeId, Room room, SpatialElementBoundaryLocation loc, out string error)
+        {
+            error = null;
+            var segs = room.GetBoundarySegments(new SpatialElementBoundaryOptions { SpatialElementBoundaryLocation = loc });
+            if (segs == null || segs.Count == 0) { error = "No room boundary"; return null; }
+            var loops = BuildRoomCurveLoops(segs);
+            if (loops.Count == 0) { error = "No valid boundary loops"; return null; }
+            double z = loops[0].First().GetEndPoint(0).Z;
+            var shift = Transform.CreateTranslation(new XYZ(0, 0, -z));
+            loops = loops.Select(l => CurveLoop.CreateViaTransform(l, shift)).ToList();
+            var attempts = new List<Func<List<CurveLoop>>>
+            {
+                () => loops,
+                () => CleanLoops(loops, 0.005),
+                () => ShrinkLoops(CleanLoops(loops, 0.005), 0.002)
+            };
+            foreach (var at in attempts)
+            {
+                try
+                {
+                    var l = at();
+                    if (l == null || l.Count == 0) continue;
+                    return FilledRegion.Create(doc, typeId, view.Id, l);
+                }
+                catch (Exception ex) { if (error == null) error = ex.Message; }
+            }
+            return null;
         }
 
         #endregion
