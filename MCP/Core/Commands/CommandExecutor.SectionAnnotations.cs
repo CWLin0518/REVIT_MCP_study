@@ -37,6 +37,12 @@ namespace RevitMCP.Core
             var schema = SectionAnnotationSchema();
             var results = new List<object>();
             var viewIds = new HashSet<ElementId>();
+            // Elbows are set in a second transaction: right after TextNote.Create a long note is still laid out
+            // wrapped, so leader.Anchor sits one or more lines too low and the 45° elbow comes out wrong.
+            var pendingElbows = new List<KeyValuePair<TextNote, ViewSection>>();
+            using (var group = new TransactionGroup(doc, "批量剖面標註"))
+            {
+            group.Start();
             using (var tx = TransactionHelper.Begin(doc, "批量剖面標註"))
             {
                 tx.Start();
@@ -69,8 +75,13 @@ namespace RevitMCP.Core
                                 }
                                 else
                                 {
-                                    element = kind == "notes" ? (Element)CreateSectionLeader(doc, view, item)
-                                        : CreateSectionDimension(doc, view, item);
+                                    if (kind == "notes")
+                                    {
+                                        var note = CreateSectionLeader(doc, view, item);
+                                        pendingElbows.Add(new KeyValuePair<TextNote, ViewSection>(note, view));
+                                        element = note;
+                                    }
+                                    else element = CreateSectionDimension(doc, view, item);
                                     var tag = new Entity(schema);
                                     tag.Set("Key", key);
                                     tag.Set("Specification", item.ToString(Formatting.None));
@@ -88,6 +99,18 @@ namespace RevitMCP.Core
                     if (keys.Count == 0) throw new ArgumentException($"視圖 {view.Name} 沒有標註。");
                 }
                 if (tx.Commit() != TransactionStatus.Committed) throw new InvalidOperationException("批量標註未提交。");
+            }
+            if (pendingElbows.Count > 0)
+            {
+                using (var tx = TransactionHelper.Begin(doc, "剖面標註引線轉折"))
+                {
+                    tx.Start();
+                    doc.Regenerate();
+                    foreach (var pair in pendingElbows) SetSectionLeaderElbow(pair.Value, pair.Key);
+                    if (tx.Commit() != TransactionStatus.Committed) throw new InvalidOperationException("引線轉折未提交。");
+                }
+            }
+            group.Assimilate();
             }
             return new { annotations = results };
         }
@@ -108,17 +131,22 @@ namespace RevitMCP.Core
             bool left = (string)item["side"] == "left";
             if (!left && (string)item["side"] != "right") throw new ArgumentException("side 必須為 left 或 right。");
             var leader = note.AddLeader(left ? TextNoteLeaderTypes.TNLT_STRAIGHT_R : TextNoteLeaderTypes.TNLT_STRAIGHT_L);
-            doc.Regenerate(); // Anchor depends on actual font metrics and the view scale.
-            XYZ end = SectionAnnotationPoint(view, item["target"]);
+            leader.End = SectionAnnotationPoint(view, item["target"]);
+            return note; // the 45° elbow is set by SetSectionLeaderElbow once the text layout has settled
+        }
+
+        private static void SetSectionLeaderElbow(View view, TextNote note)
+        {
+            var leader = note.GetLeaders().Cast<Leader>().First();
+            bool left = note.GetLeaders().Count > 0 && leader.Anchor.DotProduct(view.RightDirection) < leader.End.DotProduct(view.RightDirection);
+            XYZ end = leader.End;
             XYZ delta = leader.Anchor - end;
             double rise = delta.DotProduct(view.UpDirection);
             double run = delta.DotProduct(view.RightDirection) * (left ? -1 : 1);
             if (run <= 0 || run < Math.Abs(rise))
-                throw new ArgumentException("文字離構件太近或位於錯側，請調整 position 以容納 45° 引線。");
-            leader.End = end;
+                throw new ArgumentException($"文字「{note.Text.Trim()}」離構件太近或位於錯側，請調整 position 以容納 45° 引線。");
             if (Math.Abs(rise) > 1e-8)
                 leader.Elbow = end + view.UpDirection * rise + view.RightDirection * (Math.Abs(rise) * (left ? -1 : 1));
-            return note;
         }
 
         private static Dimension CreateSectionDimension(Document doc, View view, JToken item)
@@ -171,7 +199,10 @@ namespace RevitMCP.Core
                     if (!(face is PlanarFace plane) || plane.Reference == null ||
                         Math.Abs(transform.OfVector(plane.FaceNormal).Normalize().DotProduct(direction)) < 1.0 - 1e-8) continue;
                     var projection = plane.Project(localPoint);
-                    if (projection != null && projection.Distance <= 0.1 / 304.8) matches.Add(plane.Reference);
+                    // Face.Project can land on the unbounded plane, so also require the point to lie within the face:
+                    // otherwise every coplanar face of the element (e.g. twin beams) matches.
+                    if (projection != null && projection.Distance <= 0.1 / 304.8 && plane.IsInside(projection.UVPoint))
+                        matches.Add(plane.Reference);
                 }
             }
         }

@@ -74,6 +74,7 @@ export const interiorReviewTools: Tool[] = [
             properties: {
                 source: { type: "string", enum: ["room", "ceiling"], description: "來源：room（Room 牆心邊界，預設）或 ceiling（Ceiling 邊界，依 Type 分組）。" },
                 elementIds: { type: "array", items: { type: "number" }, description: "Room 或 Ceiling ElementId 清單。與 levelName 擇一。" },
+                mergeRoomBoundaries: { type: "boolean", description: "先合併同樓層同階段的申請範圍 Room，再保留孔洞與分離區塊分割計算。建議明列 elementIds 並先 dryRun。" },
                 levelName: { type: "string", description: "樓層名稱（取該層全部 Room／Ceiling）。" },
                 boundaryLocation: { type: "string", enum: ["Center", "Finish", "CoreCenter", "CoreBoundary"], description: "Room 邊界位置，預設 Center。" },
                 sweepAngleDeg: sweepAngleProp,
@@ -123,6 +124,67 @@ export const interiorReviewTools: Tool[] = [
                 titlePrefix: { type: "string", description: "標題前綴（如 `B棟 3F`），預設視圖樓層名。標題為 `<前綴> 步行距離檢討：`。" },
                 placeTextNote: { type: "boolean", description: "是否建立 Text Note，預設 true；false 只回傳文字。" },
                 ...textTypeProps,
+            },
+        },
+    },
+    {
+        name: "create_egress_walking_distance_review",
+        title: "逃生門自動步行距離／重複步距檢討",
+        description:
+            "Automatic walking-distance review (室裝審查 A2 步行距離、重複步距) with no hand-drawn paths. In a floor plan view: rooms with the Yes/No parameter `室裝申請範圍`=Yes " +
+            "and `居室`=Yes in the visible plan are the start rooms; exits = doors with the instance Yes/No parameter `逃生門`=Yes (destination = the door's outer side) plus, with useStairs (default true), every Stairs element that reaches this level (foot of an up-run / head of a down-run). " +
+            "Ignores furniture and furniture systems and draws straight line segments. Uses Revit Path of Travel (FindShortestPaths) from room boundary corners (inset) to find each room's farthest point and its shortest route to the nearest exit door; " +
+            "repeated distance = path segments inside or crossing the start room. Draws Detail Lines (style `步行距離_主路徑`), an arrow toward the second exit (style `步行距離_方向箭頭`), " +
+            "an `L<n>` tag, groups each path as `<樓層>_步行距離L<n>(<房號>往<出口>)` and places the review Text Note. Run dryRun=true first.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                viewId: { type: "number", description: "裝修後平面視圖 ID（視圖階段決定房間與門），預設作用中視圖。" },
+                roomIds: { type: "array", items: { type: "number" }, description: "選填：限縮可見起點，仍須同時勾選室裝申請範圍與居室。" },
+                roomParameterName: { type: "string", description: "房間申請範圍 Yes/No 參數名，預設 `室裝申請範圍`。" },
+                exitDoorParameterName: { type: "string", description: "門 Instance Yes/No 參數名，預設 `逃生門`。" },
+                useStairs: { type: "boolean", description: "同時以抵達本層的樓梯為終點（往上梯段起點前 0.3m、往下梯段終點後 0.3m；與同名梯間的逃生門重複時保留門），預設 true。" },
+                excludeRoomNameKeywords: { type: "array", items: { type: "string" }, description: "額外排除的室名關鍵字，預設空清單。" },
+                walkingLimitM: { type: "number", description: "步行距離限值（m），預設 50。" },
+                repeatLimitM: { type: "number", description: "重複步距限值（m），預設 25。" },
+                repeatMeasure: { type: "string", enum: ["segment", "clipped"], description: "segment（預設）或 clipped。" },
+                boundaryLocation: { type: "string", enum: ["Center", "Finish", "CoreCenter", "CoreBoundary"], description: "重複步距判斷用房間邊界，預設 Finish。" },
+                groupNamePrefix: { type: "string", description: "Group 名稱前綴，預設 `<樓層>_步行距離L`（GroupType 名全專案唯一，需含樓層）。" },
+                mainPathLineStyle: { type: "string", description: "主路徑線型，預設 `步行距離_主路徑`。" },
+                arrowLineStyle: { type: "string", description: "方向箭頭線型，預設 `步行距離_方向箭頭`。" },
+                startInsetM: { type: "number", description: "候選起點自房間角點往房心內縮距離（m），預設 0.3。" },
+                arrowLengthM: { type: "number", description: "方向箭頭長度（m），預設 1.5。" },
+                drawDirectionArrows: { type: "boolean", description: "複數逃生口時畫往第二近出口的方向箭頭，預設 true。" },
+                labelPaths: { type: "boolean", description: "在起點放 `L<n>` 文字，預設 true。" },
+                labelSegments: { type: "boolean", description: "在主路徑每段中點標註長度(m,2 位小數,與計算式各項一致),文字與線段平行,預設 true。" },
+                segmentLabelSuffix: { type: "string", description: "線段長度標註後綴,預設空字串(例:\"m\")。" },
+                clearExisting: { type: "boolean", description: "先刪除同前綴的舊 GroupType（含其實例），預設 true。" },
+                titlePrefix: { type: "string", description: "檢討標題前綴，預設樓層名。" },
+                placeTextNote: { type: "boolean", description: "是否建立檢討 Text Note，預設 true。" },
+                createMissingLineStyles: { type: "boolean", description: "線型不存在時建立 Lines 子類別（主路徑紅色線寬 5、箭頭紅色線寬 2），預設 true。" },
+                dryRun: { type: "boolean", description: "true = 只計算並回傳路徑與檢討文字，不建立任何元素。" },
+                ...textTypeProps,
+            },
+        },
+    },
+    {
+        name: "match_rooms_across_phases",
+        title: "跨階段房間比對（申請範圍）",
+        description:
+            "Compare rooms between two phases (default 使照階段 → 規劃階段) on each level by overlap area, to propagate the Yes/No parameter `室裝申請範圍` from pre-renovation rooms to post-renovation rooms. " +
+            "For every target-phase room: overlap with source rooms that are Yes / target room area = ratio; ratio ≥ threshold → proposal Yes, reviewMin ≤ ratio < threshold → 需確認, else No. " +
+            "Also reports source Yes rooms that are not ≥95% covered by target rooms. Read-only unless apply=true.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                sourcePhase: { type: "string", description: "來源階段名，預設 `使照階段`。" },
+                targetPhase: { type: "string", description: "目標階段名，預設 `規劃階段`。" },
+                parameterName: { type: "string", description: "Yes/No 參數名，預設 `室裝申請範圍`。" },
+                levelNames: { type: "array", items: { type: "string" }, description: "只比對這些樓層；未給則全部。" },
+                threshold: { type: "number", description: "判定 Yes 的重疊比例，預設 0.05（部分重疊即整間 Yes）。" },
+                reviewMin: { type: "number", description: "列為「需確認」的最低比例，預設 0.01。" },
+                apply: { type: "boolean", description: "true = 將提案 Yes 寫入目標房間；預設 false（唯讀）。" },
+                setNoForUnmatched: { type: "boolean", description: "apply 時，目前為 Yes 但比例 < reviewMin 的目標房間改為 No，預設 false。" },
             },
         },
     },
@@ -180,6 +242,110 @@ export const interiorReviewTools: Tool[] = [
                 ...textTypeProps,
             },
             required: ["compartments"],
+        },
+    },
+    {
+        name: "create_partition_wall_review",
+        title: "隔間牆尺寸標記、數量計算（室裝 A2）",
+        description:
+            "In a post-renovation floor plan: pick partition walls (Wall Type name contains includeTypeKeywords, default [\"隔間\"]; type-name suffix `__WallCut__WallCustom_xxx` is stripped for grouping), " +
+            "created in the view's phase (newOnly) and bordering a room with `室裝申請範圍`=Yes. Places a centre-line dimension per straight wall (reference = invisible detail line on the wall location line) " +
+            "and one Text Note per level: per type `<說明>：`, `(11.58+2.43)*3.84=53.88㎡*2=107.76㎡` (double-sided; single-sided keywords skip *2), `合計：xx.xx㎡`. 說明 = Wall Type Description or the type name. Run dryRun=true first.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                viewId: { type: "number", description: "裝修後平面視圖 ID，預設作用中視圖。" },
+                includeTypeKeywords: { type: "array", items: { type: "string" }, description: "Wall Type 名稱需含的關鍵字，預設 [\"隔間\"]。" },
+                excludeTypeKeywords: { type: "array", items: { type: "string" }, description: "排除關鍵字。" },
+                typeNameStripRegex: { type: "string", description: "分組前自 Type 名移除的後綴 regex，預設 `__Wall(Cut|Custom).*$`。" },
+                singleSidedKeywords: { type: "array", items: { type: "string" }, description: "單面計算（不乘 2）的 Type 關鍵字，預設 [\"單面\",\"面層\",\"吸音\"]。" },
+                newOnly: { type: "boolean", description: "只取建立階段＝視圖階段的牆（新設），預設 true。" },
+                restrictToApplicationRooms: { type: "boolean", description: "只取兩側任一側為 `室裝申請範圍`=Yes 房間的牆，預設 true。" },
+                roomParameterName: { type: "string", description: "房間 Yes/No 參數名，預設 `室裝申請範圍`。" },
+                drawDimensions: { type: "boolean", description: "是否標牆心尺寸，預設 true。" },
+                dimensionTypeName: { type: "string", description: "標註類型名稱（cm、建築 tick）；未給用預設。" },
+                dimensionOffsetMm: { type: "number", description: "尺寸線離牆面的紙面距離（mm），預設 4。" },
+                marker: { type: "string", description: "參照線 Comments 標記（重跑時清除），預設 `室裝_隔間牆尺寸`。" },
+                groupName: { type: "string", description: "計算式 Text Note 的 Group 名，預設 `<樓層>_隔間牆數量計算`。" },
+                clearExisting: { type: "boolean", description: "先刪除舊的參照線（連帶尺寸）與同名 Group，預設 true。" },
+                titlePrefix: { type: "string", description: "標題前綴，預設樓層名。" },
+                placeTextNote: { type: "boolean", description: "是否建立計算式 Text Note，預設 true。" },
+                dryRun: { type: "boolean", description: "true = 只回傳牆清單與計算式。" },
+                ...textTypeProps,
+            },
+        },
+    },
+    {
+        name: "tag_doors_windows_in_view",
+        title: "門窗標籤（室裝 A2）",
+        description:
+            "Tag doors and windows in a floor plan view with the project's door/window tag (default type of the tag category, or doorTagTypeName / windowTagTypeName). " +
+            "By default only openings whose From/To room (view phase) has `室裝申請範圍`=Yes, skipping already-tagged ones. Reports Type Marks that are empty or not D/W/DW + number. Run dryRun=true first.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                viewId: { type: "number", description: "平面視圖 ID，預設作用中視圖。" },
+                categories: { type: "array", items: { type: "string" }, description: "預設 [\"Doors\",\"Windows\"]。" },
+                doorTagTypeName: { type: "string", description: "門標籤 `族群: 類型` 或類型名（包含比對）。" },
+                windowTagTypeName: { type: "string", description: "窗標籤 `族群: 類型` 或類型名。" },
+                restrictToApplicationRooms: { type: "boolean", description: "只標申請範圍房間的門窗，預設 true。" },
+                roomParameterName: { type: "string", description: "預設 `室裝申請範圍`。" },
+                skipTagged: { type: "boolean", description: "略過已有標籤者，預設 true。" },
+                offsetMm: { type: "number", description: "標籤距牆面紙面距離（mm），預設 5。" },
+                validPrefixes: { type: "array", items: { type: "string" }, description: "合法 Type Mark 前綴，預設 [\"DW\",\"D\",\"W\"]。" },
+                dryRun: { type: "boolean", description: "true = 只回報將標註的數量與 Type Mark。" },
+            },
+        },
+    },
+    {
+        name: "create_door_window_brief_schedules",
+        title: "門窗簡表 D/W/DW（室裝 A2）",
+        description:
+            "Create per-level door/window brief schedules (2 columns 編號｜說明): one Schedule per Type Mark prefix (D, W, DW; D excludes DW) that occurs on the level, " +
+            "filtered by Type Mark prefix and Level, not itemized, sorted by Type Mark, phase = phaseName. 說明 = type Description (or descriptionParameterName). Reports types whose description is empty. Run dryRun=true first.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                levelName: { type: "string", description: "樓層名稱（必填）。" },
+                phaseName: { type: "string", description: "明細表階段（例 `規劃階段`）。" },
+                prefixes: { type: "array", items: { type: "string" }, description: "預設 [\"D\",\"W\",\"DW\"]。" },
+                descriptionParameterName: { type: "string", description: "說明欄參數名，預設內建 Description。" },
+                namePattern: { type: "string", description: "明細表名稱，預設 `{level}_門窗簡表_{prefix}`。" },
+                markHeading: { type: "string", description: "預設 `編號`。" },
+                descriptionHeading: { type: "string", description: "預設 `說明`。" },
+                replaceExisting: { type: "boolean", description: "同名明細表先刪除再建，預設 true。" },
+                dryRun: { type: "boolean", description: "true = 只回報各前綴的編號與缺說明的類型。" },
+            },
+            required: ["levelName"],
+        },
+    },
+    {
+        name: "create_scope_wall_legend",
+        title: "裝修範圍、隔間牆圖例表格（室裝 A2）",
+        description:
+            "Build a Legend view table (圖例｜說　明): rows 申請範圍 (Filled Region Type `室裝_申請範圍`) → 非申請範圍 (`室裝_非申請範圍`) → 原有 walls → 新設 walls used in the plan view " +
+            "(Wall Type name contains includeTypeKeywords, default [\"隔間\"]). Region swatches are Filled Regions; wall swatches copy an existing Legend Component and switch it to the wall type (plan view), so hatch comes from the project's Wall Type settings. " +
+            "Text = Wall Type Description or type name, prefixed 原有/新設. Duplicates an existing Legend as the new view (Revit API cannot create legends from nothing); reruns clear and redraw. Run dryRun=true first.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                viewId: { type: "number", description: "裝修後平面視圖 ID（讀取使用中的牆），預設作用中視圖。" },
+                legendName: { type: "string", description: "Legend 名稱，預設 `圖例_隔間牆_<樓層>`。" },
+                seedLegendName: { type: "string", description: "要複製的 Legend；未給則取元素最少者。" },
+                includeTypeKeywords: { type: "array", items: { type: "string" }, description: "預設 [\"隔間\"]。" },
+                excludeTypeKeywords: { type: "array", items: { type: "string" } },
+                typeNameStripRegex: { type: "string", description: "預設 `__Wall(Cut|Custom).*$`。" },
+                applicationRegionTypeName: { type: "string", description: "預設 `室裝_申請範圍`。" },
+                nonApplicationRegionTypeName: { type: "string", description: "預設 `室裝_非申請範圍`。" },
+                applicationText: { type: "string", description: "預設 `本案申請範圍`。" },
+                nonApplicationText: { type: "string", description: "預設 `非本案申請範圍`。" },
+                symbolColumnMm: { type: "number", description: "圖例欄寬（紙面 mm），預設 30。" },
+                textColumnMm: { type: "number", description: "說明欄寬（紙面 mm），預設 110。" },
+                rowHeightMm: { type: "number", description: "列高（紙面 mm），預設 12。" },
+                scale: { type: "number", description: "Legend 比例，預設同平面視圖。" },
+                dryRun: { type: "boolean", description: "true = 只回報列內容。" },
+                ...textTypeProps,
+            },
         },
     },
     {

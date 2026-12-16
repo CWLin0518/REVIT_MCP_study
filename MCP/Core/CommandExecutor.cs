@@ -500,6 +500,24 @@ namespace RevitMCP.Core
                     case "create_walking_distance_review":
                         result = CreateWalkingDistanceReview(parameters);
                         break;
+                    case "create_egress_walking_distance_review":
+                        result = CreateEgressWalkingDistanceReview(parameters);
+                        break;
+                    case "match_rooms_across_phases":
+                        result = MatchRoomsAcrossPhases(parameters);
+                        break;
+                    case "create_partition_wall_review":
+                        result = CreatePartitionWallReview(parameters);
+                        break;
+                    case "tag_doors_windows_in_view":
+                        result = TagDoorsWindowsInView(parameters);
+                        break;
+                    case "create_door_window_brief_schedules":
+                        result = CreateDoorWindowBriefSchedules(parameters);
+                        break;
+                    case "create_scope_wall_legend":
+                        result = CreateScopeWallLegend(parameters);
+                        break;
                     case "create_fire_compartment_review":
                         result = CreateFireCompartmentReview(parameters);
                         break;

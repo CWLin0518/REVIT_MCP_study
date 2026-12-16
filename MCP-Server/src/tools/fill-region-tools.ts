@@ -102,6 +102,19 @@ export const fillRegionTools: Tool[] = [
                         b: { type: "number" },
                     },
                 },
+                boundaryLocation: {
+                    type: "string",
+                    enum: ["Center", "Finish", "CoreCenter", "CoreBoundary"],
+                    description: "Room boundary location. Default Finish; use Center (wall centerline) for 室裝審查 申請範圍.",
+                },
+                applyOverride: {
+                    type: "boolean",
+                    description: "Default true: override each region in the view with a solid pattern + color + transparency. false: keep the FilledRegionType's own pattern/color (e.g. Diagonal up for 非申請範圍).",
+                },
+                fillPatternName: {
+                    type: "string",
+                    description: "Only when the FilledRegionType does not exist and is created: drafting fill pattern name to use (default solid).",
+                },
             },
         },
     },

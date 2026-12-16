@@ -56,6 +56,19 @@ namespace RevitMCP.Core
                     try
                     {
                         ElementId viewId = vid.ToElementId();
+                        if (doc.GetElement(viewId) is ViewSchedule)
+                        {
+                            if (n != 1 || parameters["scheduleLeftMm"] == null || parameters["scheduleTopMm"] == null)
+                                throw new Exception("明細表須逐張指定圖框左、上邊距（mm）。");
+                            var existing = new FilteredElementCollector(doc, sheet.Id).OfClass(typeof(ScheduleSheetInstance))
+                                .Cast<ScheduleSheetInstance>().FirstOrDefault(s => s.ScheduleId == viewId);
+                            var point = new XYZ(minX + parameters["scheduleLeftMm"].Value<double>() / 304.8,
+                                maxY - parameters["scheduleTopMm"].Value<double>() / 304.8, 0);
+                            var instance = existing ?? ScheduleSheetInstance.Create(doc, sheet.Id, viewId, point);
+                            if (existing != null) instance.Point = point;
+                            results.Add(new { ViewId = vid, ScheduleInstanceId = instance.Id.GetIdValue(), Success = true });
+                            continue;
+                        }
                         if (!Viewport.CanAddViewToSheet(doc, sheet.Id, viewId))
                             throw new Exception("此視圖無法加入圖紙（可能已放置於其他圖紙）");
                         double cx = minX + (maxX - minX) * (i + 0.5) / n;

@@ -473,12 +473,39 @@ namespace RevitMCP.Core
                 if (p2["roomIds"] == null && p2["elementIds"] != null) p2["roomIds"] = p2["elementIds"];
                 var rooms = CollectInteriorRooms(doc, p2);
                 var loc = ParseBoundaryLocation(parameters["boundaryLocation"]?.Value<string>(), SpatialElementBoundaryLocation.Center);
+                bool merge = parameters["mergeRoomBoundaries"]?.Value<bool>() ?? false;
+                Solid merged = null;
+                if (merge && (rooms.Count == 0 || rooms.Any(r => r.LevelId != rooms[0].LevelId ||
+                    r.CreatedPhaseId != rooms[0].CreatedPhaseId || r.LookupParameter("室裝申請範圍")?.AsInteger() != 1)))
+                    throw new Exception("合併來源須為同樓層、同階段且已勾選室裝申請範圍的 Room。");
                 foreach (var r in rooms)
                 {
-                    var loops = InteriorAreaDecomposer.FromCurveLoops(GetRoomLoops(r, loc), warnings);
+                    var boundary = GetRoomLoops(r, loc);
+                    if (defaultLevel == null) defaultLevel = doc.GetElement(r.LevelId)?.Name;
+                    if (merge)
+                    {
+                        if (boundary.Count == 0) throw new Exception($"房間 {r.Number} 缺少閉合邊界。");
+                        var shift = Transform.CreateTranslation(-XYZ.BasisZ * boundary[0][0].GetEndPoint(0).Z);
+                        var profiles = boundary.Select(edges => CurveLoop.Create(edges.Select(e => e.CreateTransformed(shift)).ToList())).ToList();
+                        var solid = GeometryCreationUtilities.CreateExtrusionGeometry(profiles, XYZ.BasisZ, 1.0);
+                        merged = merged == null ? solid : BooleanOperationsUtils.ExecuteBooleanOperation(merged, solid, BooleanOperationsType.Union);
+                        continue;
+                    }
+                    var loops = InteriorAreaDecomposer.FromCurveLoops(boundary, warnings);
                     if (loops.Count == 0) { warnings.Add($"房間 {r.Id.GetIdValue()} 無法取得邊界，已略過。"); continue; }
                     if (defaultLevel == null) defaultLevel = doc.GetElement(r.LevelId)?.Name;
                     srcItems.Add(new IrSourceItem { GroupKey = "", Name = r.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString(), Id = r.Id.GetIdValue(), Dec = InteriorAreaDecomposer.Decompose(loops, sweep) });
+                }
+                if (merged != null)
+                {
+                    foreach (var face in merged.Faces.OfType<PlanarFace>().Where(f => f.FaceNormal.Z > 0.999999))
+                    {
+                        var loops = InteriorAreaDecomposer.FromCurveLoops(face.GetEdgesAsCurveLoops(), warnings);
+                        var dec = InteriorAreaDecomposer.Decompose(loops, sweep);
+                        if (dec.Pieces.Count == 0 || Math.Abs(dec.ExactArea - face.Area * 0.3048 * 0.3048) >= 0.01)
+                            throw new Exception("合併後外框與幾何面積不符，請檢查 Room 邊界。");
+                        srcItems.Add(new IrSourceItem { GroupKey = "", Name = defaultLevel, Id = rooms[0].Id.GetIdValue(), Dec = dec });
+                    }
                 }
             }
             if (srcItems.Count == 0) throw new Exception("沒有可分割的來源元素");

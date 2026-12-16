@@ -61,6 +61,8 @@ export const sheetTools: Tool[] = [
             type: "object",
             properties: {
                 sheetId: { type: "number", description: "圖紙的 Element ID" },
+                scheduleLeftMm: { type: "number", description: "明細表定位點距圖框左緣 mm，逐張放置。" },
+                scheduleTopMm: { type: "number", description: "明細表定位點距圖框上緣 mm。" },
                 viewIds: {
                     type: "array",
                     items: { type: "number" },
