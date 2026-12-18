@@ -1648,7 +1648,7 @@
         <div class="tool-module">interior-review-tools</div>
       </div>
       <div>
-        <div class="tool-desc">Create a Drafting View area-calculation drawing (室裝審查 A2 面積計算 / A3 天花材料數量計算): single-line boundary + split lines (Detail Lines), a circled number ①② at each piece centre (Text Note, or a Generic Annotation family if given), edge lengths in cm as rotated Text Notes, and one calculation Text Note: title, `1. 29.89*35.89=1072.75` …, `申請面積合計：xxx.xx ㎡` (rooms) or per Ceiling Type `&lt;Type&gt; 面積計算：` … `合計：xx.xx㎡`. Use dryRun=true to preview the formula text without touching the model.</div>
+        <div class="tool-desc">Create a Drafting View area-calculation drawing (室裝審查 A2 面積計算 / A3 天花材料數量計算): single-line boundary + split lines (Detail Lines), a circled number ①② at each piece centre (Text Note, or a Generic Annotation family if given), edge lengths in cm as rotated Text Notes, and one calculation Text Note: title, `1. 29.89*35.89=1072.75` …, `申請面積合計：xxx.xx ㎡` (rooms) or per Ceiling Type `&lt;Type&gt; 面積計算：` … `合計：xx.xx㎡`. The drawing is rotated to match the Crop View direction of the source post-renovation Floor Plan (pass its id as viewId, also with source=area); areas are still computed from the unrotated wall-centre geometry. Pieces are numbered from top-left to bottom-right of the rotated drawing (rows by top edge, then left to right) across all Areas/Rooms of the level; source=ceiling keeps its per-type order. Use dryRun=true to preview the formula text without touching the model.</div>
       </div>
     </div>
     <div class="tool-card" id="create_detail_lines" data-tool="create_detail_lines">
@@ -2251,7 +2251,7 @@
         <div class="tool-module">fill-region-tools</div>
       </div>
       <div>
-        <div class="tool-desc">Create filled regions covering rooms in a view (e.g. to colour/mark rooms), optionally clearing previously created markers and setting colour and transparency.</div>
+        <div class="tool-desc">Create filled regions covering rooms in a view (e.g. to colour/mark rooms), optionally clearing previously created markers and setting colour and transparency. 室裝審查: type `室裝_申請範圍` always uses the Room Finish boundary (inner wall face; never shrunk, never wall centreline); `室裝_申請範圍` and `室裝_非申請範圍` are always created with invisible borders.</div>
       </div>
     </div>
     <div class="tool-card" id="create_view_schedule" data-tool="create_view_schedule">

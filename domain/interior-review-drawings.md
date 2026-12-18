@@ -15,7 +15,7 @@ metadata:
     - fire-rating-check.md
     - corridor-analysis-protocol.md
   referenced_by: []
-  tools: [get_room_area_decomposition, get_ceiling_boundaries, create_area_calculation_drafting_view, create_walking_distance_review, create_egress_walking_distance_review, match_rooms_across_phases, create_partition_wall_review, tag_doors_windows_in_view, create_door_window_brief_schedules, create_scope_wall_legend, create_fire_compartment_review, set_project_information, create_text_note]
+  tools: [create_interior_area_plan, get_view_wall_centerline_faces, get_room_area_decomposition, get_ceiling_boundaries, create_ceiling_quantity_review, create_area_calculation_drafting_view, create_walking_distance_review, create_egress_walking_distance_review, match_rooms_across_phases, create_partition_wall_review, tag_doors_windows_in_view, create_door_window_brief_schedules, create_scope_wall_legend, create_fire_compartment_review, set_project_information, create_text_note]
   tags: [室裝審查, 室內裝修, interior review, 面積計算, 申請面積, 面積分割, 天花材料, 步行距離, 重複步距, 防火區劃, 基本資料, Project Information]
 ---
 
@@ -31,17 +31,20 @@ metadata:
 | 計算式單位 | m，**固定 2 位小數、不去尾零** |
 | 乘號 | 一律 `*` |
 | 判定 | 一律 `.....OK`（5 個半形點＋大寫 OK）；不符合時工具輸出 `.....NG` 供人工檢查 |
-| 面積結果 | `㎡`；面積計算圖邊長以 **cm** 標註、防火區劃圖邊長以 **m** 標註 |
-| 編號 | 分割塊 ①②③…（1–50 用 Unicode 圓圈數字，>50 用 `(n)`）；區劃總和 ⓐⓑⓒ 依序 |
+| 面積結果 | `㎡`；面積計算圖（含 A3 source=ceiling）邊長以 **m** 標註（2 位小數加 m）、防火區劃圖邊長以 **m** 標註 |
+| 編號 | 分割塊：畫圓（Detail Line）＋圓心數字 Text Note，不用 Unicode 帶圈字元（>50 無字可用）；計算式每行編號同樣畫圓；區劃總和 ⓐⓑⓒ 依序 |
 | 面積取整 | 每塊面積＝「已四捨五入至 2 位的尺寸」相乘後再取 2 位，確保計算式可用計算機驗算；合計＝各塊之和 |
 
 ## 工具對照
 
 | 工具 | 對應圖說 | 讀/寫 |
 |---|---|---|
-| `get_room_area_decomposition` | A2 面積計算、A1 室內裝修面積計算 | 唯讀 |
-| `create_area_calculation_drafting_view` | A2 面積計算（source=room）、A3 天花材料數量計算（source=ceiling） | 寫入（新 Drafting View） |
+| `get_view_wall_centerline_faces` | A2 面積計算（視圖牆心線封閉面） | 唯讀 |
+| `create_interior_area_plan` | A2 面積計算（封閉面 → Area Plan 的 Area＋非申請斜線） | 寫入（Area Plan、面積邊界線、Area、Filled Region；可加綁參數）；`dryRun` 唯讀 |
+| `get_room_area_decomposition` | A2 面積計算（舊法）、A1 室內裝修面積計算 | 唯讀 |
+| `create_area_calculation_drafting_view` | A2 面積計算（source=area；另有 wallCenterline、舊法 room）、A3 天花材料數量計算（source=ceiling，不上圖紙） | 寫入（新 Drafting View） |
 | `get_ceiling_boundaries` | A3 天花材料數量計算 | 唯讀 |
+| `create_ceiling_quantity_review` | A3 天花材料數量計算（Sheet／天花視圖分 Type 純計算式） | 寫入（Text Note Group）；`dryRun` 唯讀 |
 | `create_walking_distance_review` | A2 步行距離、重複步距 | 寫入（Text Note） |
 | `create_egress_walking_distance_review` | A2 步行距離、重複步距（自動路徑） | 寫入（Detail Line、Group、Text Note）；`dryRun` 唯讀 |
 | `match_rooms_across_phases` | A2 裝修範圍（裝修後申請範圍帶入） | 唯讀；`apply:true` 寫 Room 參數 |
@@ -61,24 +64,48 @@ metadata:
    - 優先以「兩條半徑」取代弧 → 產生 **扇形** `π*r*r*θ/360`（外凸為加、內凹為扣，扣除塊以 `-` 前綴）。
    - 若改成半徑後面積對不上（圓心落在區域外，例如大半徑淺弧），改用「弦」＋ **弓形** `π*r*r*θ/360-弦長*弦心距/2`。
 4. **梯形分割**：以掃描線在每個頂點高度切片（even-odd，可處理柱子等內洞），切出的每片是「上下兩邊平行」的梯形；上下相鄰且兩側邊共線者合併。結果分類：兩側皆垂直＝**矩形** `寬*高`；一邊長度 0＝**三角形** `底*高/2`；其餘＝**梯形** `(上底+下底)*高/2`。
-5. **方向**：依各邊主要方向（取總長前 6 名）及其 +90° 逐一試算，取「塊數最少、其次非矩形最少」的方向；斜放的房間會自動轉正。可用 `sweepAngleDeg` 強制。
-6. **檢核**（對應繪製原則「分割加總＝Room 面積（誤差 <0.01㎡）」）：
+5. **方向**：依各邊主要方向（取總長前 6 名）及其 +90° 逐一試算，取評分最低者：每塊 10 分、長寬比 >3 加 2√(比-3)、短邊 <0.30m 加 15、非矩形 +1、2 位進位誤差每 0.1㎡ +1；斜放的房間會自動轉正。可用 `sweepAngleDeg` 強制（強制時不做下一步）。
+6. **細長塊改善**：細長塊（短邊 <0.30m，或短邊 <1m 且長寬比 >8）與相鄰塊聯集後改沿垂直方向重新掃描分割，評分較低則取代（最多 3 輪）；牆心錯開 5～7cm 的走廊邊條因此改在錯開處切開，不留細條。
+7. **檢核**（對應繪製原則「分割加總＝Room 面積（誤差 <0.01㎡）」）：
    - 分割塊精確面積和 vs 邊界精確面積（Green 定理含弧段）不符 > 0.01 → 警告（邊界自交／重疊）。
    - 以 2 位小數尺寸計算的合計 vs 精確面積差 ≧ 0.01 → 警告（牆心尺寸非整 cm 或大半徑淺弧）。
    - `RevitRoomAreaM2` 依專案面積計算設定（多為牆面），與牆心面積不同屬正常，**不要**拿來比對。
 
 > 分割結果是「可驗算的一種」分法，不保證與人工分法相同。若審查慣例需特定分法，請以 `sweepAngleDeg` 調整或人工修改 Drafting View。
 
+## 1b. 視圖牆心線封閉聚合線 → Area（get_view_wall_centerline_faces、create_interior_area_plan，未在 Revit 實測）
+
+A2 面積計算的計算範圍取**平面視圖的牆與帷幕牆牆心線**（非 Room 邊界）；每個牆所隔出的空間各自一條封閉聚合線，建成面積方案 `室內裝修執照申請面積` 的 Area；Room 只提供位置點、名稱、編號與 `室裝申請範圍`。
+
+1. **取線**：視圖中剖切到（`cutPlaneOnly`）、**Room Bounding 開啟**的牆與帷幕牆（依視圖階段排除已拆除／未來牆；疊層牆取母牆）。定位線非牆中心者以 `CreateOffset` 兩側試算、用牆實體垂直穿刺判斷中心側。低於剖切面的矮牆（基準樓層＝視圖樓層、高 ≧ `lowWallMinHeightM` 0.6m、Room Bounding）預設也取（`includeLowWalls`，例：挑空女兒牆），列於 `LowWalls`。房間分隔線預設不取（`includeRoomSeparationLines`）；Agent 補線 `additionalLines`（m）。`excludeTypeNames`／`excludeWallIds` 排除薄型牆。
+2. **柱處接合**（`joinAtColumns`，預設 true）：取剖切到的建築柱、結構柱 bbox。端點落在柱範圍（含半牆厚＋5cm）內者，延伸容許距離放大為柱對角長，接點須在柱附近：射線交到其他牆心線（或其延長，兩端同時延伸，處理柱處 L/T 角）；柱兩側平行（牆心錯開 ≤0.1m）的牆：FILLET 式，兩線各延伸至柱中心（無柱時為間隙中央）同一斷面，錯開時以垂直短線（`Bridge`）接合，不以端點斜接。未 Join 的轉角（兩牆端點皆自由、不平行）：兩線各自延伸取交點（FILLET），容許距離放寬至 0.6m（`CORNER_TOL`），延伸對象的端點須為自由端。
+3. **一般延伸**：其餘自由端延伸 `extendToleranceM`（預設 max(0.3, 最大半牆厚+0.05)）。回傳 `Extensions`（含 `Column`、`Bridge`）；仍未接上者列 `FreeEnds`。
+4. **切分／求面**：交點切分、1 mm 端點合併、重複段去除；懸空段剪除（不圍面）；half-edge 走訪求面，獨立連通塊落在其他面內即為孔。面 ID 依形心 Y 由大到小、X 由小到大。
+5. **Room 對應**：視圖階段已放置 Room 的位置點落在哪個面；`Status`、`Sliver`（面積 <0.5㎡ 或平均寬 <0.3m）、`Neighbors`。
+6. **Area**（`create_interior_area_plan`）：找面積方案（`areaSchemeName`，預設 `室內裝修執照申請面積`，找不到即錯誤）該樓層的 Area Plan，沒有則 `ViewPlan.CreateAreaPlan` 建立（視圖階段同來源視圖）。全部非懸空段畫面積邊界線（樓層高程 SketchPlane），每面放 1 個 Area（Room 位置點，無 Room 取形心或掃描線內點）：
+   - 名稱／編號＝面內 Room（多個以「、」合併；編號重複寫入失敗只記錄）。
+   - `室裝申請範圍`＝面內任一 Room 為 Yes（含申請與非申請 Room 的面附註需確認）；`faceOverrides:[{faceId, application, name, number, skip}]` 覆寫。
+   - 無 Room 的夾縫面不建 Area（`skipSliverFaces`）；其他無 Room 面建 Area、申請範圍 No。
+   - 參數：查 `doc.ParameterBindings`；未綁定 Areas 時 `bindApplicationParameter:true` 把 Areas 加入既有 InstanceBinding（`ReInsert`）；參數不存在即錯誤。
+   - 非申請 Area 以面邊界（樓層高程）建 `室裝_非申請範圍` Filled Region，邊線不可見。
+   - 該層已有 Area 時停止；`replaceExisting:true` 刪除既有 Area、面積邊界線、該 Type 斜線後重建。回傳每個 Area 的 Revit 面積與封閉面面積差異。
+7. **出圖**：`create_area_calculation_drafting_view` `source:"area"`（`areaPlanId`，或 `levelName`＋`areaSchemeName`；並給 `viewId`＝來源裝修後 Floor Plan，決定圖面方向）：`室裝申請範圍`=Yes 的 Area 各自取邊界分割（第 1 節）；其餘 Area 畫單線底圖，非申請 Area 加斜線。`source:"wallCenterline"`（`areaGroups` 面組聯集）保留供不建 Area 時使用。
+
 ## 2. 面積計算圖（create_area_calculation_drafting_view）
 
 流程：
 1. `dryRun: true` 先看計算式與警告。
-2. 正式建立：新 Drafting View（預設 `<樓層>_面積計算`，1:100），內容依模型 XY 原位繪製：
+2. 正式建立：新 Drafting View（預設 `<樓層>_面積計算`，1:100）：
+   - **方向**：與來源裝修後 Floor Plan 的 Crop View 一致，以 `viewId` 給該視圖 ID（`source:"area"` 也要給；未給時依 Area Plan 方向並警告）。底圖、分割線、斜線區、編號、邊長一起繞原點旋轉，文字保持正讀；分割與面積仍以未旋轉的牆心座標計算，數值不變。回傳 `OrientationViewId`、`ViewRotationDeg`；`Pieces` 為模型座標，`textX`/`textY` 為旋轉後的圖面座標。room 未給 `viewId` 時用 `contextViewId`；ceiling 優先用 `contextViewId`（`viewId` 用於篩選可見天花）。
    - 整層單線底圖（source=room，`includeContextRooms` 預設 true）：同樓層同建立階段的其他 Room（或 `contextViewId` 平面視圖可見的 Room）也畫牆心單線；非申請範圍（`室裝申請範圍`≠Yes）加斜線 Filled Region（`nonApplicationFilledRegionTypeName`，預設 `室裝_非申請範圍`，找不到不自動建立；邊線設不可見線型）。這些 Room 不編號、不標邊長、不列計算式；與已畫線重疊的線段不重複繪製。
    - levelName（未給 elementIds）只取 `室裝申請範圍`=Yes 的 Room，限單一階段（`phaseName`，預設最後階段）。
    - 外框 Detail Line（`lineStyleName`）＋分割線（`splitLineStyleName`，已扣除與外框重疊的部分，避免重疊線）。
-   - 每塊中央圓圈編號：預設 Text Note `①`；若有圓圈編號 Generic Annotation，給 `numberSymbolFamilyName`＋`numberParameterName`。
-   - 邊長：Text Note（cm，整數），沿邊置中、朝塊內偏移 2.5 mm（圖面），垂直邊文字轉 90°。三角形／梯形的「高」放在塊內的高度位置。
+   - 每塊中央圓圈編號：預設畫圓＋數字（半徑＝字高*(0.55+0.3*位數)*比例）；若有圓圈編號 Generic Annotation，給 `numberSymbolFamilyName`＋`numberParameterName`。
+   - 編號順序（source=area／wallCenterline／room）：依旋轉後的圖面由左上到右下。上緣由上而下分列（與該列最高者高差 ≦0.5 m 為同一列），同列依左緣由左至右；整層分塊一起排，不依 Area／Room 編號。ceiling 依 Type 分組並於各 Type 內由左上到右下排序，編號跨 Type 連續。
+   - 一加一減的相同分塊（形狀、頂點、算式相同，正負相反；弧牆兩側皆為申請範圍或同 Type 相鄰天花時出現）成對移除後再編號，合計不變，只屬於該分塊的分割線不畫（`cancelOppositePieces`，預設 true；回傳 `CancelledPairs`）。移除後分塊可跨越弧牆，不再能逐 Area 加總；要逐 Area 列出時設 false。
+   - 圈號一律為加項：剩餘的扣除分塊（例：樓梯中空、天花開孔）併入完整包含它的加項分塊，算式為 `加項-扣除=淨面積`；跨越多個同圓心、同半徑相鄰扇形時先合併扇形。扣除形狀不編號，詳圖以虛線（`deductionLineStyleName`，預設 `<Hidden>`）畫出並標「扣 R… m」，該格跨 2 欄。回傳 `MergedDeductions`；找不到單一加項可包含者列於 `UnmergedDeductionNumbers` 並警告，須調整分割。
+   - 計算式逐行放置：編號行＝畫圓＋數字＋算式 Text Note；標題/合計為 Text Note（ceiling 超過 15 列同樣向右換欄）。
+   - 邊長：Text Note（m，2 位小數加 `m`），沿邊置中、朝塊內偏移 2.5 mm（圖面），垂直邊文字轉 90°。三角形／梯形的「高」放在塊內的高度位置。
    - 計算式 Text Note（預設圖形右上）：
      ```
      <樓層> 室裝 申請面積計算：
@@ -87,15 +114,19 @@ metadata:
      申請面積合計：114.00 ㎡
      ```
    - source=ceiling 時依 Ceiling Type 分組：`<Type 名稱> 面積計算：`…`合計：xx.xx㎡`，編號跨組連續。
+   - 邊長放不進自身分塊者與扇形／弓形，改列大圖正下方「局部面積詳圖」表（`drawDetailTable`，預設 true）；同一尺寸只標一次。
+   - 重畫既有視圖：`targetViewId`＋`replaceGenerated:true`。先 `dryRun` 看 `TargetView`（既有圖元分類、比例、視埠），經使用者確認再執行；手繪 Detail Line 無法分辨，會一併刪除。
 3. 合計數值回填 A1 室內裝修面積計算（千分位格式由 A1 表格處理）。
 
 參數重點：`source`、`elementIds`/`levelName`、`viewName`、`existingViewPolicy`（suffix／reuse／error）、`textNoteTypeName`、`labelTextNoteTypeName`、`textX`/`textY`（mm）。
 
-## 3. 天花邊界（get_ceiling_boundaries）
+## 3. 天花邊界與數量計算（get_ceiling_boundaries、create_ceiling_quantity_review）
 
-- 回傳每片天花：Type、樓層、高度偏移、邊界來源（sketch / bottom_face）、Revit 面積（HOST_AREA_COMPUTED）、邊界精確面積、分割塊。
-- `ByType`：每個 Ceiling Type 的計算式清單與 `合計：xx.xx㎡`。
-- 要出圖時改用 `create_area_calculation_drafting_view` 並設 `source: "ceiling"`。
+- 省略 Area Plan 與牆心線自動接合／延伸／補線，完全依 Ceiling 元素邊界（Sketch Profile 優先，退回底面邊緣）繪製單線圖與分割。
+- 非 Ceiling 品類天花構件（`includeCeilingFamilies` 預設 true、`ceilingFamilyKeyword` 預設「天花」）：族群名稱含關鍵字的 FamilyInstance（燈具／設備／消防等品類除外）也列入，以族群名稱分組，取可見實體平面投影外接矩形（依元件 BasisX 方向）計算；樓層依視圖樓層（常以上層樓板為主體），無視圖時依高度判斷；明列 ID 時非 Ceiling 元件須符合族群名稱條件，否則報錯。回傳 `BoundarySource`=`family_projection`。
+- 申請範圍篩選：`restrictToApplicationRooms`（未指定 `ceilingIds` 時預設 true）僅將與 `室裝申請範圍`=Yes 房間重疊（≥5%）的 Ceiling 列入計算；其餘 Ceiling 於 Drafting View 僅畫單線底圖，不編號、不標尺寸、不列計算式。
+- Drafting View（`create_area_calculation_drafting_view` `source:"ceiling"`）：與 A2 面積計算新版一致（m 標註、局部面積詳圖、畫圓編號、同 Type 內一加一減成對移除、扣除併入算式虛線詳圖、Crop View 方向、15 列換欄、`targetViewId`＋`replaceGenerated:true`），該 Drafting View **不上圖紙**。
+- Sheet／天花視圖純計算式（`create_ceiling_quantity_review`）：依 Ceiling Type 分組放置純計算式 Text Note（首行 Type 名、各塊算式以 `+` 串接並於 `textWrapWidthMm` 預設 100mm 換行、末行 `=<合計>㎡`，不列圓圈編號），包成 `<樓層>_天花材料數量計算` Group；先 `dryRun:true` 預覽。
 
 ## 4. 步行距離／重複步距（create_walking_distance_review）
 
@@ -141,6 +172,7 @@ metadata:
 - 長度＝Location Curve（牆心）m 取 2 位；高度＝Unconnected Height。
 - 計算式：同 Type 依高度分列 `(a+b+…)*h=A㎡*2=B㎡`（雙面）；`singleSidedKeywords`（單面／面層／吸音）不乘 2；每 Type `合計：`。說明＝Wall Type Description，空白時用 Type 名。
 - 尺寸：`lengthMode:"net"`（預設，未在 Revit 實測）每道直牆取自身實體中與牆方向垂直、跨過牆心線的平面：a 端取外法向朝 -dir 的最小位置、b 端取朝 +dir 的最大位置（洞口側面法向相反不會被選），須在定位線端點 1.0m 內；以兩端面 Reference 建 Dimension，計算式用同一淨長，不建任何參照線。找不到者（弧牆／斜接）不標、計算式用牆心長度，列 `NoNetEndWallIds`。門窗封閉牆（Revit 自動 infill：無 WALL_BASE_CONSTRAINT，定位線沿用原牆整段）長度＝實體沿牆方向範圍、高度＝實體 Z 範圍，端面不受 1.0m 限制（`InfillWalls`）；實體體積 0 的牆不列入（`ZeroSolidWallIds`）。門窗扣除（`deductOpenings` 預設 true，未在 Revit 實測）：Host＝該牆且 `GetPhaseStatus(視圖階段)` 為 New/Existing/Temporary 的門窗，寬*高（`openingSize` nominal＝DOOR/WINDOW_WIDTH/HEIGHT、rough＝粗開口；寬高不超過牆淨長／牆高），直接寫進該牆所在高度列的算式 `牆長*高-(寬*高*樘數+…)=…`，不另列文字。計算只取 Wall Type 功能 Interior 的牆（`wallFunctions`，與圖例一致）；圖例同樣略過體積 0 的牆（`ZeroVolumeWallIds`）。實測：參照線被隱藏（HideElements 或 V/G 關閉類別）時參照它的尺寸一併消失；`<Invisible lines>` 畫面仍顯示灰色虛線，故淨長模式不建線。`lengthMode:"center"` 保留舊版牆心＋參照線（`<Invisible lines>` 或 `referenceLineStyleName`）。
+- 計算式換行：`textWrapWidthMm`（紙面 mm，預設 100）超過時在 `+`、`-`、`=` 前換行，符號置於續行開頭；0＝不換行。
 - 尺寸側：`dimensionOutward`（預設 true）放在 Room 外側：無房間 > 非申請範圍房間 > 申請範圍房間，同級放面積較大的房間側；回傳 `DimensionsFlippedOutward`。標註類型以 `dimensionTypeName` 指定（專案規範決定）。
 - 計算式位置：未給 textX/textY 時放圖的右側（視圖裁切框右緣 + 紙面 10mm、頂端齊；未開裁切框時用本層所有牆最右緣）；視圖中已有 `<樓層> 步行距離檢討：` 文字時改放其下方、靠左對齊（回傳 `TextAlignedToNoteId`）。`create_egress_walking_distance_review` 建立文字後也會把既有的 `<樓層>_隔間牆數量計算` Group 移到其下方（`stackPartitionText`，預設 true），並在重跑時刪除同標題舊檢討文字（`DeletedOldReviewNotes`）。
 - 重跑清除：詳圖線沒有 Comments 參數，改以「被本視圖尺寸參照、非 Filled Region 邊界、本視圖不可見線型（或舊版退回的 `<Thin Lines>`）、兩端點與本層牆定位線端點重合」辨識舊參照線（含 `室裝_標註參照線` 線型），尺寸隨之刪除；直接標牆端面的舊尺寸以「兩參照為本層同一道牆的面、尺寸線與牆平行」辨識並刪除；`dryRun` 回報 `OldReferenceLinesToDelete`。
@@ -160,12 +192,33 @@ metadata:
 - 新設牆剖切背景：在該平面視圖以 Override by Element 設實心填滿 RGB(255,128,0)（`overrideNewWallBackground` 預設 true、`newWallBackgroundColor`），圖例新設牆圖塊同步覆寫；不改 Type／材料，保留元素其他既有覆寫。
 - 新設牆剖切前景檢查：每個新設 Type 主體層（結構→核心→最厚）材料的剖切前景須已設定，且「型式」彼此不同（型式＝各組線角度 mod 180＋實線/虛線；實心＝Solid；不比間距、密度、顏色——同型式不同間距視為重複，確保出圖高度可辨識）；結果在 `CutPatternCheck`、`DuplicateCutPatterns`。未通過時不建立圖例（`Blocked`），請使用者自行設定，或經同意以 `set_wall_type_cut_patterns`（`patternMode:Hatch` 或 `Custom` 的 `cutForeground`）設定後重跑；確認無誤可 `allowDuplicateCutPatterns:true` 強制建立。
 - Revit API 無法憑空建 Legend：複製元素最少的既有 Legend（或 `seedLegendName`）後清空；同名已存在時清空重畫。
+- 天花圖例列序：申請範圍 → 非申請範圍 → 既有天花（圖塊只畫外框詳圖線、無填充；`includeExistingCeilingRow` 預設 true，`existingCeilingText` 預設「既有天花」）→ 天花 Type。
+- Legend 預設名稱：`室裝審查_圖例_隔間牆_<區域><樓層>`（create_scope_wall_legend）、`室裝審查_圖例_天花_<區域><樓層>`（create_ceiling_legend）；後綴取來源視圖名稱開頭的區域＋樓層（例「宿舍1FL_規劃平面圖_裝修後」→宿舍1FL、「餐廳2F」→餐廳2FL），名稱無區域時以 `zoneName` 指定，否則只有樓層並警告。
 - Legend 詳細程度沿用平面視圖（平面為粗略時改中等）：粗略只顯示 Type 的 Coarse Scale Fill Pattern，不畫材料剖切前景，圖塊會只剩剖切背景色。
 - 版面：圖例欄 30mm、說明欄 110mm、列高 12mm（紙面），表頭 `圖例｜說　明`。
 
-## 3b. 裝修範圍 Filled Region 邊界失敗備援（create_room_filled_regions）
+## 3b. 裝修範圍 Filled Region 邊界與失敗備援（create_room_filled_regions）
 
-依序嘗試：原邊界 → 清理極短邊（<5mm）與共線點 → 每圈往內縮 2mm（分開互相接觸的內外圈）→ Finish 邊界；使用的備援列在 `Fallbacks`。
+| Type（以名稱開頭判斷） | 邊界 | 失敗備援 | 框線 |
+|---|---|---|---|
+| `室裝_申請範圍` | 強制 Room Finish（牆內線）；傳入其他 `boundaryLocation` 會忽略並警告 | 只清理極短邊（<5mm）與共線點；**不內縮、不改用牆心**，仍失敗則列入 `Skipped` | 不可見 |
+| `室裝_非申請範圍` | 預設 Finish，可用 `Center`（牆心） | 完整備援 | 不可見 |
+| 其他 Type | 預設 Finish，可指定 | 完整備援 | 依 Type |
+
+要求框線不可見時，找不到不可見線型或設定失敗即整批停止，不變更模型。
+
+合併與樓板裁切（`RfrRunSolidPath`，未在 Revit 實測）：
+- `mergeRegions`（`室裝_` Type 預設 true）：同一次呼叫的 Room 邊界拉伸成實體後聯集，取頂面迴圈建**一個** Filled Region（多圈）；每視圖每 Type 各一個。聯集或建立失敗的 Room 單獨成區並警告。
+- `geometryEngine`（預設 `polygon`）：Room 邊界與樓板朝下面細分為折線（弧線依 Revit 細分），以 Clipper2（0.01mm 整數座標）做聯集／交集／差集，判斷出範圍後**重繪一組聯集邊界線**建 Filled Region；Room 以房間分隔線相鄰、邊界重合或毫米級錯位都不會失敗。整理：`mergeGapMm`（預設 5）以下縫隙閉合、<1mm 細條去除、`minPieceAreaM2`（預設 0.01）以下碎塊移除、邊長 ≥1mm。上方覆蓋含 Structural Framing 樑底（`slabIncludeBeams` 預設 true；樓板被樑切開或畫到樑邊時，樑下才不會漏畫），樑不套厚度篩選。申請範圍（`slabAbove:"covered"`）另併入緊貼申請 Room 的同層天花片（`includeAdjacentCeilings` 預設 true；距申請 Room ≤`ceilingAdjacentMm` 預設 50mm、不在申請 Room 內的部分 ≥0.01㎡、與其他 Room 重疊 ≤max(0.02㎡,2%)），例：牆頂樑底粉刷條；仍與上方覆蓋取交集。畫回時連續 ≥3 點落在同一條來源弧（Room 邊界或樓板邊，誤差 ≤0.8mm）上的段落還原為真弧線，其餘直線。建立失敗時整體內縮 0.5mm 再試，仍失敗才依外圈分開。`solid`＝舊實體 Boolean 路徑（以下各點）。
+- `slabAbove:"covered"`（天花平面）：Room 實體與「上方樓板投影」取交集，只留有樓板的部分。
+  - 樓板＝Floors（`slabIncludeRoofs` 預設含 Roofs），視圖階段 New/Existing，bbox 底在 樓層＋`slabMinHeightM`(1.0) ～ 上一個建築樓層（須高於本層 `slabMinStoryGapM`(2.1)，略過多棟交錯的近距樓層）＋`slabSearchExtraM`(1.5)（或 `slabSearchTopM`）；厚度 < `slabMinThicknessMm`(100) 的薄板（飾板）不算。Room 高度常設到兩層以上，不可用 Room 頂判斷
+  - 投影＝每個朝下平面面（含開口內圈）各自壓平，不聯集；Room 實體逐塊 Difference（失敗則投影外擴 1mm 再試），得上方無樓板部分；有樓板部分＝Room − 無樓板部分（拉高後扣，避免水平面重合）
+  - 合併外框某面建立失敗：多圈時內孔外擴 1mm 再試；單圈改水平分塊；仍失敗回報 `LoopAreasM2`、`FirstPointMm`
+- Room 邊界無法直接拉伸（自交、頂點接觸）時：每圈沿邊界水平分塊拉伸後聯集，最大圈減內孔，面積誤差 ≤0.005㎡；合併外框無法建 Filled Region 時，單圈改水平分塊建立。
+- `uncoveredFromRoomIds`：這些 Room（Finish）上方沒有樓板的部分併入本區域；用於天花 `室裝_非申請範圍` 呼叫，與申請範圍裁切結果互補。
+- `dryRun`：回傳 `Rooms`（RoomAreaM2／SlabCoveredAreaM2／FilledAreaM2）、`SlabsAbove`（找到的樓板）後回復交易。
+
+完整備援依序嘗試：原邊界 → 清理極短邊（<5mm）與共線點 → 每圈往內縮 2mm（分開互相接觸的內外圈）→ Finish 邊界；使用的備援列在 `Fallbacks`。
 
 圖樣：`fillPatternName` 只在 Type 不存在、需新建時生效（找不到名稱會退回實心）。Type 已存在要換圖樣：
 1. `list_fill_patterns`（唯讀，`target:"Drafting"`、可加 `nameContains`）列出 Id、名稱、各組線角度與間距 mm
@@ -210,6 +263,6 @@ metadata:
 
 - 未在 Revit 中實測；首次使用請在測試檔先跑 `dryRun` 與小範圍。
 - 面積計算圖邊長目前只產生 Text Note，不產生 Dimension（Tick=None 的 Dimension 需依賴可參照的幾何，留待後續）。
-- 所有繪製以模型 XY 原位放置；多樓層或多房間的版面排列需人工調整。
+- 面積計算圖依來源視圖方向旋轉，其餘繪製以模型 XY 原位放置；多樓層或多房間的版面排列需人工調整。
 - Room 邊界在 Center 模式下會跟隨 Room Bounding 元素（柱、Room Separation Line），內洞（柱）會被扣除。
 - 步行距離起點判斷為啟發式；路徑有分岔或斷開時依群組順序加總並警告。

@@ -13,7 +13,7 @@ namespace RevitMCP.Core
     ///
     /// 方法（domain/interior-review-area-calculation.md）：
     ///   1. 邊界 CurveLoop（Room 牆心 / Ceiling Sketch / Filled Region）轉成公尺座標的邊。
-    ///   2. 弧段：優先以「兩條半徑」取代弧（得到扇形塊，π*r*r*θ/360）；
+    ///   2. 弧段：優先以「兩條半徑」取代弧（得到扇形塊，3.14*r*r*θ/360）；
     ///      若半徑取代後面積對不上（圓心落在區域外等），退回「弦＋弓形」。
     ///   3. 以水平掃描線做梯形分割（even-odd，可處理內洞），相鄰且兩側邊共線的切片合併，
     ///      得到矩形 / 三角形 / 梯形。
@@ -24,7 +24,8 @@ namespace RevitMCP.Core
     {
         internal const double FT_TO_M = 0.3048;
         private const double TOL = 1e-6;          // m
-        private const double MERGE_TOL = 1e-5;    // m
+        private const double MERGE_TOL = 2e-4;    // m（掃描 y 合併；牆心座標常帶 0.01~0.1mm 浮點誤差）
+        private const double MATCH_TOL = 1e-3;    // m（切片合併、垂直邊判定：1mm 內視為同一條邊）
 
         internal class BEdge
         {
@@ -47,11 +48,13 @@ namespace RevitMCP.Core
             public double AngleRad;         // 分割座標系旋轉角（標註文字用）
             // 標註用邊（模型座標 m）：[x0,y0,x1,y1,lengthM]
             public List<double[]> LabelEdges = new List<double[]>();
+            // 併入本塊算式的扣除形狀（不編號；詳圖以虛線表示）。Expression／RoundedArea／ExactArea 已扣除
+            public List<AreaPiece> Deductions = new List<AreaPiece>();
 
             public string AreaText => Fmt(Sign * RoundedArea);
             public string Formula => (Sign < 0 ? "-" + WrapNeg(Expression) : Expression) + "=" + AreaText;
 
-            private string WrapNeg(string expr) => Shape == "segment" ? "(" + expr + ")" : expr;
+            internal string WrapNeg(string expr) => Shape == "segment" ? "(" + expr + ")" : expr;
         }
 
         internal class DecompositionResult
@@ -67,9 +70,10 @@ namespace RevitMCP.Core
         }
 
         internal static string Fmt(double v) => v.ToString("F2", CultureInfo.InvariantCulture);
-        internal static double R2(double v) => Math.Round(v, 2, MidpointRounding.AwayFromZero);
+        // 先取 6 位消除浮點誤差（4.575 不會時而 4.57 時而 4.58）
+        internal static double R2(double v) => Math.Round(Math.Round(v, 6), 2, MidpointRounding.AwayFromZero);
 
-        private static string FmtDeg(double deg)
+        internal static string FmtDeg(double deg)
         {
             double r = Math.Round(deg);
             return Math.Abs(deg - r) < 0.005 ? r.ToString("F0", CultureInfo.InvariantCulture) : Fmt(deg);
@@ -134,6 +138,8 @@ namespace RevitMCP.Core
                 IsArc = true, Cx = c.X * FT_TO_M, Cy = c.Y * FT_TO_M, R = rFt * FT_TO_M, Theta = theta, Ccw = ccw
             };
         }
+
+        internal static List<BEdge> MergeCollinearEdges(List<BEdge> edges) => MergeCollinear(edges);
 
         private static List<BEdge> MergeCollinear(List<BEdge> edges)
         {
@@ -266,15 +272,16 @@ namespace RevitMCP.Core
                 foreach (var c in candidates.ToList()) candidates.Add(c + Math.PI / 2);
             }
 
-            List<RawPiece> best = null;
+            List<FPiece> best = null;
             double bestAngle = 0;
             double bestScore = double.MaxValue;
             var segsModel = BuildSegments(loops, useRadii);
             foreach (double ang in candidates)
             {
-                var pieces = Sweep(Rotate(segsModel, -ang));
-                int nonRect = pieces.Count(p => Classify(p) != "rectangle");
-                double score = pieces.Count * 10 + nonRect;
+                var pieces = Sweep(Rotate(segsModel, -ang)).Where(p => !IsDegenerate(p)).Select(p => new FPiece { P = p, Ang = ang }).ToList();
+                // 細長塊（短邊 < 0.30 m 或長寬比過大）：與相鄰塊合成區域，改以垂直方向重新分割，較佳則取代
+                if (!forcedAngleDeg.HasValue) pieces = RefineSlender(pieces);
+                double score = Score(pieces);
                 if (score < bestScore - 1e-9)
                 {
                     bestScore = score; best = pieces; bestAngle = ang;
@@ -283,12 +290,12 @@ namespace RevitMCP.Core
             res.SweepAngleDeg = Math.Round(bestAngle * 180 / Math.PI, 4);
 
             // --- 多邊形塊 ---
-            double cosA = Math.Cos(bestAngle), sinA = Math.Sin(bestAngle);
-            Func<double, double, double[]> toModel = (x, y) => new[] { x * cosA - y * sinA, x * sinA + y * cosA };
-
-            foreach (var p in best ?? new List<RawPiece>())
+            foreach (var fp in best ?? new List<FPiece>())
             {
-                var piece = new AreaPiece { Shape = Classify(p), AngleRad = bestAngle };
+                var p = fp.P;
+                double cosA = Math.Cos(fp.Ang), sinA = Math.Sin(fp.Ang);
+                Func<double, double, double[]> toModel = (x, y) => new[] { x * cosA - y * sinA, x * sinA + y * cosA };
+                var piece = new AreaPiece { Shape = Classify(p), AngleRad = fp.Ang };
                 double h = p.Yt - p.Yb;
                 double wb = p.Xrb - p.Xlb, wt = p.Xrt - p.Xlt;
                 double h2 = R2(h);
@@ -356,13 +363,16 @@ namespace RevitMCP.Core
                 double deg = arc.Theta * 180 / Math.PI;
                 string degText = FmtDeg(deg);
                 double degUsed = double.Parse(degText, CultureInfo.InvariantCulture);
+                const double formulaPi = 3.14;
+                string sectorExpression = $"{Fmt(formulaPi)}*{Fmt(r2)}*{Fmt(r2)}*{degText}/360";
+                double sectorValue = formulaPi * r2 * r2 * degUsed / 360;
                 var arcPts = ArcPoints(arc, 16);
                 if (useRadii.TryGetValue(arc, out int sg))
                 {
                     var piece = new AreaPiece { Shape = "sector", Sign = sg, AngleRad = 0 };
                     piece.Dimensions["radius"] = r2; piece.Dimensions["angleDeg"] = degUsed;
-                    piece.Expression = $"π*{Fmt(r2)}*{Fmt(r2)}*{degText}/360";
-                    piece.RoundedArea = R2(Math.PI * r2 * r2 * degUsed / 360);
+                    piece.Expression = sectorExpression;
+                    piece.RoundedArea = R2(sectorValue);
                     piece.ExactArea = SectorArea(arc);
                     piece.Vertices.Add(new[] { arc.Cx, arc.Cy });
                     piece.Vertices.AddRange(arcPts);
@@ -381,9 +391,8 @@ namespace RevitMCP.Core
                     var piece = new AreaPiece { Shape = "segment", Sign = segSigned >= 0 ? 1 : -1, AngleRad = 0 };
                     piece.Dimensions["radius"] = r2; piece.Dimensions["angleDeg"] = degUsed;
                     piece.Dimensions["chord"] = c2; piece.Dimensions["chordDistance"] = hh2;
-                    piece.Expression = $"π*{Fmt(r2)}*{Fmt(r2)}*{degText}/360{(major ? "+" : "-")}{Fmt(c2)}*{Fmt(hh2)}/2";
-                    double sec = Math.PI * r2 * r2 * degUsed / 360;
-                    piece.RoundedArea = R2(major ? sec + c2 * hh2 / 2 : sec - c2 * hh2 / 2);
+                    piece.Expression = $"{sectorExpression}{(major ? "+" : "-")}{Fmt(c2)}*{Fmt(hh2)}/2";
+                    piece.RoundedArea = R2(sectorValue + (major ? 1 : -1) * c2 * hh2 / 2);
                     piece.ExactArea = Math.Abs(segSigned);
                     piece.Vertices.AddRange(arcPts);
                     var mid = arcPts[arcPts.Count / 2];
@@ -402,6 +411,216 @@ namespace RevitMCP.Core
 
             res.SplitLines = ComputeSplitLines(loops, res.Pieces, useRadii);
             return res;
+        }
+
+        // ------------------------------------------------------------------
+        // 分割評分與細長塊改善（長寬比盡量接近、避免細長塊）
+        // ------------------------------------------------------------------
+        private class FPiece { public RawPiece P; public double Ang; }
+
+        private const double SLENDER_MIN = 0.30;   // m：短邊小於此值視為細長塊
+        private const double SLENDER_ASPECT = 8;   // 長寬比大於此值且短邊 < 1 m 視為細長塊
+
+        private static void Dims(RawPiece p, out double shortSide, out double longSide)
+        {
+            double h = p.Yt - p.Yb;
+            double w = Math.Max(p.Xrb - p.Xlb, p.Xrt - p.Xlt);
+            shortSide = Math.Min(h, w); longSide = Math.Max(h, w);
+        }
+
+        private static bool IsSlender(RawPiece p)
+        {
+            Dims(p, out double sh, out double lg);
+            return sh < SLENDER_MIN || (sh < 1.0 && lg / Math.Max(sh, 1e-6) > SLENDER_ASPECT);
+        }
+
+        // 每塊 10 分；長寬比 > 3 依平方根加分；短邊 < 0.30 m 加 15 分；非矩形 +1；2 位小數進位誤差每 0.1㎡ +1
+        private static double PieceCost(RawPiece p)
+        {
+            Dims(p, out double sh, out double lg);
+            double aspect = lg / Math.Max(sh, 1e-6);
+            double c = 10 + 2 * Math.Sqrt(Math.Max(0, aspect - 3));
+            if (sh < SLENDER_MIN) c += 15;
+            if (Classify(p) != "rectangle") c += 1;
+            return c;
+        }
+
+        private static double Score(List<FPiece> pieces)
+        {
+            double roundErr = Math.Abs(pieces.Sum(f => RoughRounded(f.P) - RoughExact(f.P)));
+            return pieces.Sum(f => PieceCost(f.P)) + roundErr * 10;
+        }
+
+        // 相鄰：同一掃描座標系，一塊頂邊與另一塊底邊同高且水平重疊
+        private static bool Adjacent(RawPiece a, RawPiece b)
+        {
+            if (Math.Abs(a.Yt - b.Yb) < MERGE_TOL)
+                return Math.Min(a.Xrt, b.Xrb) - Math.Max(a.Xlt, b.Xlb) > MATCH_TOL;
+            if (Math.Abs(b.Yt - a.Yb) < MERGE_TOL)
+                return Math.Min(b.Xrt, a.Xrb) - Math.Max(b.Xlt, a.Xlb) > MATCH_TOL;
+            return false;
+        }
+
+        private static List<FPiece> RefineSlender(List<FPiece> pieces)
+        {
+            for (int iter = 0; iter < 3; iter++)
+            {
+                bool changed = false;
+                // 依角度分組（相鄰判定只在同一座標系內）
+                foreach (var grp in pieces.GroupBy(f => Math.Round(f.Ang, 6)).ToList())
+                {
+                    var list = grp.ToList();
+                    if (!list.Any(f => IsSlender(f.P))) continue;
+                    var used = new HashSet<FPiece>();
+                    foreach (var seed in list.Where(f => IsSlender(f.P)))
+                    {
+                        if (used.Contains(seed)) continue;
+                        // 兩種群組：只含細長塊／細長塊＋相鄰塊
+                        foreach (bool withNeighbors in new[] { true, false })
+                        {
+                            var comp = new List<FPiece> { seed };
+                            var queue = new Queue<FPiece>(); queue.Enqueue(seed);
+                            var inComp = new HashSet<FPiece> { seed };
+                            while (queue.Count > 0)
+                            {
+                                var cur = queue.Dequeue();
+                                if (!IsSlender(cur.P)) continue; // 相鄰塊不再往外擴
+                                foreach (var o in list)
+                                {
+                                    if (inComp.Contains(o) || used.Contains(o) || !pieces.Contains(o)) continue;
+                                    if (!withNeighbors && !IsSlender(o.P)) continue;
+                                    if (!Adjacent(cur.P, o.P)) continue;
+                                    inComp.Add(o); comp.Add(o); queue.Enqueue(o);
+                                }
+                            }
+                            if (comp.Count < 2 && !withNeighbors) continue;
+                            var unionSegs = UnionBoundary(comp.Select(f => f.P).ToList());
+                            double ang2 = grp.First().Ang + Math.PI / 2;
+                            var re = Sweep(Rotate(unionSegs, -Math.PI / 2)).Where(p => !IsDegenerate(p))
+                                .Select(p => new FPiece { P = p, Ang = ang2 }).ToList();
+                            double exactOld = comp.Sum(f => RoughExact(f.P)), exactNew = re.Sum(f => RoughExact(f.P));
+                            if (re.Count == 0 || Math.Abs(exactOld - exactNew) > 1e-4 + 1e-6 * exactOld) continue; // 聯集失敗
+                            if (Score(re) < Score(comp) - 1e-6)
+                            {
+                                foreach (var f in comp) { pieces.Remove(f); used.Add(f); }
+                                pieces.AddRange(re);
+                                foreach (var f in re) used.Add(f);
+                                changed = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (!changed) break;
+            }
+            return pieces;
+        }
+
+        // 同座標系各塊聯集外框：水平邊（頂／底）重疊部分抵銷（奇數覆蓋保留），側邊保留
+        private static List<Seg> UnionBoundary(List<RawPiece> ps)
+        {
+            var segs = new List<Seg>();
+            var hz = new List<double[]>(); // [y, x0, x1]
+            foreach (var p in ps)
+            {
+                segs.Add(new Seg { X0 = p.Xlb, Y0 = p.Yb, X1 = p.Xlt, Y1 = p.Yt });
+                segs.Add(new Seg { X0 = p.Xrb, Y0 = p.Yb, X1 = p.Xrt, Y1 = p.Yt });
+                if (p.Xrb - p.Xlb > TOL) hz.Add(new[] { p.Yb, p.Xlb, p.Xrb });
+                if (p.Xrt - p.Xlt > TOL) hz.Add(new[] { p.Yt, p.Xlt, p.Xrt });
+            }
+            hz.Sort((a, b) => a[0].CompareTo(b[0]));
+            int i = 0;
+            while (i < hz.Count)
+            {
+                int j = i;
+                while (j + 1 < hz.Count && hz[j + 1][0] - hz[i][0] < MERGE_TOL) j++;
+                var grp = hz.GetRange(i, j - i + 1);
+                double y = grp.Average(g => g[0]);
+                var xs = new List<double>();
+                foreach (var g in grp) { xs.Add(g[1]); xs.Add(g[2]); }
+                xs.Sort();
+                var ux = new List<double>();
+                foreach (var x in xs) if (ux.Count == 0 || x - ux[ux.Count - 1] > MATCH_TOL) ux.Add(x);
+                double? runStart = null;
+                for (int k = 0; k + 1 < ux.Count; k++)
+                {
+                    double xm = (ux[k] + ux[k + 1]) / 2;
+                    int cnt = grp.Count(g => g[1] < xm && xm < g[2]);
+                    bool keep = cnt % 2 == 1;
+                    if (keep && runStart == null) runStart = ux[k];
+                    if (!keep && runStart != null) { segs.Add(new Seg { X0 = runStart.Value, Y0 = y, X1 = ux[k], Y1 = y }); runStart = null; }
+                }
+                if (runStart != null) segs.Add(new Seg { X0 = runStart.Value, Y0 = y, X1 = ux[ux.Count - 1], Y1 = y });
+                i = j + 1;
+            }
+            return segs.Where(g => Math.Abs(g.X1 - g.X0) > TOL || Math.Abs(g.Y1 - g.Y0) > TOL).ToList();
+        }
+
+        // ------------------------------------------------------------------
+        // 圖面方向：分割完成後整組繞原點旋轉（尺寸、面積、算式不變）
+        // ------------------------------------------------------------------
+        internal static BEdge RotateEdge(BEdge e, double ang)
+        {
+            if (ang == 0) return e;
+            var p = RotatePoint(e.X0, e.Y0, ang); var q = RotatePoint(e.X1, e.Y1, ang); var c = RotatePoint(e.Cx, e.Cy, ang);
+            return new BEdge
+            {
+                X0 = p[0], Y0 = p[1], X1 = q[0], Y1 = q[1], IsArc = e.IsArc,
+                Cx = c[0], Cy = c[1], R = e.R, Theta = e.Theta, Ccw = e.Ccw
+            };
+        }
+
+        internal static void RotateResult(DecompositionResult res, double ang)
+        {
+            if (ang == 0) return;
+            Func<double[], double[]> seg = s =>
+            {
+                var a = RotatePoint(s[0], s[1], ang); var b = RotatePoint(s[2], s[3], ang);
+                return new[] { a[0], a[1], b[0], b[1] }.Concat(s.Skip(4)).ToArray(); // LabelEdges 第 5 項為長度
+            };
+            res.Loops = res.Loops.Select(l => l.Select(e => RotateEdge(e, ang)).ToList()).ToList();
+            res.SplitLines = res.SplitLines.Select(seg).ToList();
+            foreach (var p in res.Pieces.Concat(res.Pieces.SelectMany(q => q.Deductions)))
+            {
+                var c = RotatePoint(p.Cx, p.Cy, ang);
+                p.Cx = c[0]; p.Cy = c[1];
+                p.AngleRad += ang;
+                p.Vertices = p.Vertices.Select(v => RotatePoint(v[0], v[1], ang)).ToList();
+                p.LabelEdges = p.LabelEdges.Select(seg).ToList();
+            }
+        }
+
+        private const double ROW_TOL = 0.5; // m（上緣高差在此範圍內視為同一列）
+
+        /// <summary>
+        /// 編號順序：圖面上由左上到右下。先依上緣由上而下分列（與該列最高者高差 ≦ ROW_TOL 為同一列），同列依左緣由左至右。
+        /// viewRot＝出圖視圖右方向在模型 XY 的角度（rad）；只在排序時換算圖面座標，不更動分割塊。
+        /// </summary>
+        internal static List<AreaPiece> OrderTopLeft(IEnumerable<AreaPiece> pieces, double viewRot)
+        {
+            var items = pieces.Select(p =>
+            {
+                var pts = p.Vertices.Select(v => RotatePoint(v[0], v[1], -viewRot)).ToList();
+                var c = RotatePoint(p.Cx, p.Cy, -viewRot);
+                return new { Piece = p, Top = pts.Count > 0 ? pts.Max(v => v[1]) : c[1], Left = pts.Count > 0 ? pts.Min(v => v[0]) : c[0], X = c[0], Y = c[1] };
+            }).OrderByDescending(i => i.Top).ToList();
+            var res = new List<AreaPiece>();
+            for (int start = 0; start < items.Count;)
+            {
+                int end = start + 1;
+                while (end < items.Count && items[start].Top - items[end].Top <= ROW_TOL + TOL) end++;
+                // 左緣取至 mm，避免浮點誤差影響左緣相同者的次序（再比上緣、中心）
+                res.AddRange(items.GetRange(start, end - start).OrderBy(i => Math.Round(i.Left, 3))
+                    .ThenByDescending(i => Math.Round(i.Top, 3)).ThenBy(i => Math.Round(i.X, 3)).ThenByDescending(i => i.Y).Select(i => i.Piece));
+                start = end;
+            }
+            return res;
+        }
+
+        private static double[] RotatePoint(double x, double y, double ang)
+        {
+            double c = Math.Cos(ang), s = Math.Sin(ang);
+            return new[] { x * c - y * s, x * s + y * c };
         }
 
         private static double Sq(double v) => v * v;
@@ -498,7 +717,7 @@ namespace RevitMCP.Core
                     // 合併：上一切片中頂邊相符且兩側斜率相同
                     RawPiece match = open.FirstOrDefault(o =>
                         Math.Abs(o.Yt - ya) < MERGE_TOL &&
-                        Math.Abs(o.Xlt - np.Xlb) < MERGE_TOL && Math.Abs(o.Xrt - np.Xrb) < MERGE_TOL &&
+                        Math.Abs(o.Xlt - np.Xlb) < MATCH_TOL && Math.Abs(o.Xrt - np.Xrb) < MATCH_TOL &&
                         SameSlope(o.Xlb, o.Xlt, o.Yt - o.Yb, np.Xlb, np.Xlt, np.Yt - np.Yb) &&
                         SameSlope(o.Xrb, o.Xrt, o.Yt - o.Yb, np.Xrb, np.Xrt, np.Yt - np.Yb));
                     if (match != null)
@@ -517,19 +736,31 @@ namespace RevitMCP.Core
             return pieces;
         }
 
+        // 高或寬 < 0.5mm 的切片（微斜邊界造成）面積可忽略，不列為計算塊
+        private static bool IsDegenerate(RawPiece p)
+        {
+            double h = p.Yt - p.Yb;
+            double w = Math.Max(p.Xrb - p.Xlb, p.Xrt - p.Xlt);
+            return h < 5e-4 || w < 5e-4 || RoughExact(p) < 1e-4;
+        }
+        private static double RoughExact(RawPiece p) => ((p.Xrb - p.Xlb) + (p.Xrt - p.Xlt)) * (p.Yt - p.Yb) / 2;
+        private static double RoughRounded(RawPiece p) => R2((R2(p.Xrb - p.Xlb) + R2(p.Xrt - p.Xlt)) * R2(p.Yt - p.Yb) / 2);
+
         private static bool SameSlope(double xb1, double xt1, double h1, double xb2, double xt2, double h2)
         {
             if (h1 < TOL || h2 < TOL) return false;
-            return Math.Abs((xt1 - xb1) / h1 - (xt2 - xb2) / h2) < 1e-6;
+            // 1mm 內的偏差視為同斜率（避免微斜牆心把同一矩形切成細條）
+            double s1 = (xt1 - xb1) / h1, s2 = (xt2 - xb2) / h2;
+            return Math.Abs(s1 - s2) < 1e-6 || (Math.Abs(xt1 - xb1) < MATCH_TOL && Math.Abs(xt2 - xb2) < MATCH_TOL);
         }
 
         private static string Classify(RawPiece p)
         {
             double wb = p.Xrb - p.Xlb, wt = p.Xrt - p.Xlt;
-            bool leftV = Math.Abs(p.Xlt - p.Xlb) < MERGE_TOL * 10;
-            bool rightV = Math.Abs(p.Xrt - p.Xrb) < MERGE_TOL * 10;
+            bool leftV = Math.Abs(p.Xlt - p.Xlb) < MATCH_TOL;
+            bool rightV = Math.Abs(p.Xrt - p.Xrb) < MATCH_TOL;
             if (leftV && rightV) return "rectangle";
-            if (wb < MERGE_TOL * 10 || wt < MERGE_TOL * 10) return "triangle";
+            if (wb < MATCH_TOL || wt < MATCH_TOL) return "triangle";
             return "trapezoid";
         }
 
@@ -576,6 +807,248 @@ namespace RevitMCP.Core
                 }
             }
             return result;
+        }
+
+        /// <summary>
+        /// 移除一加一減的相同分塊：形狀、算式、頂點（1 mm 內，不計順序）相同而正負相反者成對移除，合計不變。
+        /// 用於弧牆兩側皆為申請範圍時，一側扣扇形、另一側加回同一扇形的情形。回傳保留的分塊（原順序）。
+        /// </summary>
+        internal static List<AreaPiece> CancelOpposites(List<AreaPiece> pieces, out int pairs)
+        {
+            pairs = 0;
+            var removed = new HashSet<AreaPiece>();
+            foreach (var m in pieces.Where(p => p.Sign < 0))
+            {
+                var hit = pieces.FirstOrDefault(p => p.Sign > 0 && !removed.Contains(p) && SameRegion(p, m));
+                if (hit == null) continue;
+                removed.Add(hit);
+                removed.Add(m);
+                pairs++;
+            }
+            return pairs == 0 ? pieces : pieces.Where(p => !removed.Contains(p)).ToList();
+        }
+
+        private static bool SameRegion(AreaPiece a, AreaPiece b)
+        {
+            const double tol = 1e-3;
+            if (a.Shape != b.Shape || a.Expression != b.Expression || a.Vertices.Count != b.Vertices.Count) return false;
+            if (Math.Abs(a.RoundedArea - b.RoundedArea) > 1e-9) return false;
+            bool Covers(AreaPiece p, AreaPiece q) =>
+                p.Vertices.All(v => q.Vertices.Any(w => Math.Abs(v[0] - w[0]) <= tol && Math.Abs(v[1] - w[1]) <= tol));
+            return Covers(a, b) && Covers(b, a);
+        }
+
+        // ------------------------------------------------------------------
+        // 扣除形狀併入所屬加項（圈號一律為加項）
+        // ------------------------------------------------------------------
+        /// <summary>
+        /// 將扣除分塊（例：樓梯中空）併入完整包含它的加項分塊：算式改為「加項-扣除=淨面積」，扣除形狀移入 Deductions、不另編號。
+        /// 扣除跨越多個同圓心、同半徑的相鄰扇形時，先將這些扇形合併為一塊。
+        /// 沒有單一加項可包含者原樣保留，由呼叫端警告。被合併、併入的分塊不在回傳清單內。
+        /// </summary>
+        internal static List<AreaPiece> AbsorbDeductions(List<AreaPiece> pieces, out int absorbed)
+        {
+            absorbed = 0;
+            var list = new List<AreaPiece>(pieces);
+            foreach (var m in pieces.Where(p => p.Sign < 0).ToList())
+            {
+                var host = list.Where(p => p.Sign > 0 && CanHost(p, m)).OrderBy(p => p.ExactArea).FirstOrDefault()
+                           ?? FuseSectorsFor(list, m);
+                if (host == null) continue;
+                host.Deductions.Add(m);
+                host.Expression += "-" + m.WrapNeg(m.Expression);
+                host.ExactArea -= m.ExactArea;
+                host.RoundedArea = R2(RawArea(host) - host.Deductions.Sum(RawArea));
+                PlaceCenterOutsideDeductions(host);
+                list.Remove(m);
+                absorbed++;
+            }
+            return list;
+        }
+
+        /// <summary>以 2 位尺寸代入算式、尚未取位的面積（不含 Deductions）。</summary>
+        private static double RawArea(AreaPiece p)
+        {
+            var d = p.Dimensions;
+            switch (p.Shape)
+            {
+                case "rectangle": return d["width"] * d["height"];
+                case "triangle": return d["base"] * d["height"] / 2;
+                case "trapezoid": return (d["top"] + d["bottom"]) * d["height"] / 2;
+            }
+            double sector = 3.14 * d["radius"] * d["radius"] * d["angleDeg"] / 360;
+            return p.Shape == "sector" ? sector
+                : sector + (d["angleDeg"] > 180 ? 1 : -1) * d["chord"] * d["chordDistance"] / 2;
+        }
+
+        private static bool CanHost(AreaPiece p, AreaPiece m) =>
+            p.ExactArea - m.ExactArea > 0.005 && Contains(p, m)
+            && !p.Deductions.Any(d => InteriorPoints(m).Any(q => StrictlyInside(q, d)) || InteriorPoints(d).Any(q => StrictlyInside(q, m)));
+
+        /// <summary>m 的頂點與邊中點都在 p 內或邊上（2 mm）。</summary>
+        private static bool Contains(AreaPiece p, AreaPiece m)
+        {
+            for (int i = 0; i < m.Vertices.Count; i++)
+            {
+                var a = m.Vertices[i]; var b = m.Vertices[(i + 1) % m.Vertices.Count];
+                foreach (double t in new[] { 0.0, 0.25, 0.5, 0.75 })
+                {
+                    var q = new[] { a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t };
+                    if (!PointInPolygons(q[0], q[1], new List<List<double[]>> { p.Vertices }) && DistanceToEdges(q, p.Vertices) > 0.002) return false;
+                }
+            }
+            return true;
+        }
+
+        private static bool StrictlyInside(double[] q, AreaPiece p) =>
+            PointInPolygons(q[0], q[1], new List<List<double[]>> { p.Vertices }) && DistanceToEdges(q, p.Vertices) > 0.002;
+
+        /// <summary>扇形／弓形內部取樣點。</summary>
+        private static IEnumerable<double[]> InteriorPoints(AreaPiece m)
+        {
+            var c = m.Shape == "sector" ? m.Vertices[0] : new[] { m.Cx, m.Cy };
+            return m.Vertices.Select(v => new[] { c[0] + (v[0] - c[0]) * 0.7, c[1] + (v[1] - c[1]) * 0.7 });
+        }
+
+        private static double DistanceToEdges(double[] q, List<double[]> poly)
+        {
+            double best = double.MaxValue;
+            for (int i = 0; i < poly.Count; i++)
+            {
+                var a = poly[i]; var b = poly[(i + 1) % poly.Count];
+                double dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+                double t = l2 < 1e-18 ? 0 : Math.Max(0, Math.Min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2));
+                best = Math.Min(best, Math.Sqrt(Sq(q[0] - a[0] - t * dx) + Sq(q[1] - a[1] - t * dy)));
+            }
+            return best;
+        }
+
+        /// <summary>扇形起角與圓心角（逆時針，rad）。</summary>
+        private static double[] SectorSpan(AreaPiece p)
+        {
+            var c = p.Vertices[0];
+            double R = Math.Sqrt(Sq(p.Vertices[1][0] - c[0]) + Sq(p.Vertices[1][1] - c[1]));
+            double theta = 0;
+            for (int i = 1; i + 1 < p.Vertices.Count; i++)
+            {
+                var a = p.Vertices[i]; var b = p.Vertices[i + 1];
+                double ax = a[0] - c[0], ay = a[1] - c[1], bx = b[0] - c[0], by = b[1] - c[1];
+                theta += Math.Atan2(ax * by - ay * bx, ax * bx + ay * by);
+            }
+            var s = theta >= 0 ? p.Vertices[1] : p.Vertices[p.Vertices.Count - 1];
+            return new[] { Math.Atan2(s[1] - c[1], s[0] - c[0]), Math.Abs(theta), R };
+        }
+
+        /// <summary>合併被 m 跨越的同圓心、同半徑相鄰扇形；成功時改寫第一塊並自 list 移除其餘。</summary>
+        private static AreaPiece FuseSectorsFor(List<AreaPiece> list, AreaPiece m)
+        {
+            const double tol = 0.002; // m
+            var cand = list.Where(p => p.Sign > 0 && p.Shape == "sector" && p.Deductions.Count == 0
+                && InteriorPoints(m).Any(q => StrictlyInside(q, p))).ToList();
+            foreach (var seed in cand)
+            {
+                var c = seed.Vertices[0];
+                var span = SectorSpan(seed);
+                double R = span[2], start = span[0], sweep = span[1];
+                var group = new List<AreaPiece> { seed };
+                var rest = cand.Where(p => p != seed && Math.Abs(p.Vertices[0][0] - c[0]) < tol && Math.Abs(p.Vertices[0][1] - c[1]) < tol
+                    && Math.Abs(SectorSpan(p)[2] - R) < tol).ToList();
+                bool Meets(double a, double b) => 2 * R * Math.Abs(Math.Sin((a - b) / 2)) < tol;
+                for (bool grown = true; grown;)
+                {
+                    grown = false;
+                    foreach (var p in rest)
+                    {
+                        var s = SectorSpan(p);
+                        if (Meets(s[0], start + sweep)) sweep += s[1];
+                        else if (Meets(s[0] + s[1], start)) { start = s[0]; sweep += s[1]; }
+                        else continue;
+                        group.Add(p); rest.Remove(p); grown = true;
+                        break;
+                    }
+                }
+                if (group.Count < 2 || sweep > 2 * Math.PI + 1e-6) continue;
+                var arc = new BEdge
+                {
+                    Cx = c[0], Cy = c[1], R = R, Theta = sweep, Ccw = true, IsArc = true,
+                    X0 = c[0] + R * Math.Cos(start), Y0 = c[1] + R * Math.Sin(start),
+                    X1 = c[0] + R * Math.Cos(start + sweep), Y1 = c[1] + R * Math.Sin(start + sweep)
+                };
+                var pts = ArcPoints(arc, 16 * group.Count);
+                var fused = new AreaPiece { Shape = "sector", ExactArea = SectorArea(arc) };
+                fused.Vertices.Add(c); fused.Vertices.AddRange(pts);
+                if (!CanHost(fused, m)) continue;
+
+                string degText = FmtDeg(sweep * 180 / Math.PI);
+                seed.ExactArea = fused.ExactArea;
+                seed.Vertices = fused.Vertices;
+                seed.Dimensions["angleDeg"] = double.Parse(degText, CultureInfo.InvariantCulture);
+                string r = Fmt(seed.Dimensions["radius"]);
+                seed.Expression = $"{Fmt(3.14)}*{r}*{r}*{degText}/360";
+                seed.RoundedArea = R2(RawArea(seed));
+                var mid = pts[pts.Count / 2];
+                seed.Cx = c[0] + (mid[0] - c[0]) * 0.6; seed.Cy = c[1] + (mid[1] - c[1]) * 0.6;
+                seed.LabelEdges = new List<double[]> { Edge(c, pts[0], R) };
+                foreach (var p in group.Skip(1)) list.Remove(p);
+                return seed;
+            }
+            return null;
+        }
+
+        /// <summary>圈號位置移到扣除形狀以外、離各邊最遠處（同距離時靠近原位置）。</summary>
+        private static void PlaceCenterOutsideDeductions(AreaPiece p)
+        {
+            double x0 = p.Vertices.Min(v => v[0]), x1 = p.Vertices.Max(v => v[0]), y0 = p.Vertices.Min(v => v[1]), y1 = p.Vertices.Max(v => v[1]);
+            var net = new List<List<double[]>> { p.Vertices };
+            net.AddRange(p.Deductions.Select(d => d.Vertices));
+            double ox = p.Cx, oy = p.Cy, best = double.MinValue;
+            const int n = 40;
+            for (int i = 0; i <= n; i++)
+                for (int j = 0; j <= n; j++)
+                {
+                    var q = new[] { x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * j / n };
+                    if (!PointInPolygons(q[0], q[1], net)) continue;
+                    double score = net.Min(e => DistanceToEdges(q, e)) - 0.1 * Math.Sqrt(Sq(q[0] - ox) + Sq(q[1] - oy));
+                    if (score > best) { best = score; p.Cx = q[0]; p.Cy = q[1]; }
+                }
+        }
+
+        /// <summary>分塊的直線邊（扇形／弓形的弧以折線近似，弧段不列）。</summary>
+        internal static List<double[]> StraightEdges(AreaPiece p)
+        {
+            var edges = new List<double[]>();
+            int c = p.Vertices.Count;
+            for (int i = 0; i < c; i++)
+            {
+                if (p.Shape == "sector" && i != 0 && i != c - 1) continue;
+                if (p.Shape == "segment" && i != c - 1) continue;
+                var a = p.Vertices[i]; var b = p.Vertices[(i + 1) % c];
+                edges.Add(new[] { a[0], a[1], b[0], b[1] });
+            }
+            return edges;
+        }
+
+        /// <summary>分塊直線邊中屬於實際範圍者（與扣除形狀重疊的部分不列）。</summary>
+        internal static List<double[]> NetStraightEdges(AreaPiece p)
+        {
+            var edges = StraightEdges(p);
+            if (p.Deductions.Count == 0) return edges;
+            var cut = p.Deductions.SelectMany(StraightEdges).ToList();
+            return edges.SelectMany(e => Subtract(e, cut)).ToList();
+        }
+
+        /// <summary>分割線只留下仍為保留分塊邊線的部分（移除成對分塊後，扇形半徑線不再需要）。</summary>
+        internal static List<double[]> KeepSplitLines(List<double[]> splitLines, IEnumerable<AreaPiece> kept)
+        {
+            var edges = kept.SelectMany(NetStraightEdges).ToList();
+            var res = new List<double[]>();
+            foreach (var s in splitLines)
+            {
+                var unused = Subtract(s, edges);
+                if (unused.Count == 0) res.Add(s);
+                else res.AddRange(Subtract(s, unused));
+            }
+            return res;
         }
 
         private static List<double[]> Subtract(double[] s, List<double[]> drawn)

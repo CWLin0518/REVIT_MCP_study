@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
@@ -494,6 +494,15 @@ namespace RevitMCP.Core
                     case "get_ceiling_boundaries":
                         result = GetCeilingBoundaries(parameters);
                         break;
+                    case "create_ceiling_quantity_review":
+                        result = CreateCeilingQuantityReview(parameters);
+                        break;
+                    case "get_view_wall_centerline_faces":
+                        result = GetViewWallCenterlineFaces(parameters);
+                        break;
+                    case "create_interior_area_plan":
+                        result = CreateInteriorAreaPlan(parameters);
+                        break;
                     case "create_area_calculation_drafting_view":
                         result = CreateAreaCalculationDraftingView(parameters);
                         break;
@@ -517,6 +526,9 @@ namespace RevitMCP.Core
                         break;
                     case "create_scope_wall_legend":
                         result = CreateScopeWallLegend(parameters);
+                        break;
+                    case "create_ceiling_legend":
+                        result = CreateCeilingLegend(parameters);
                         break;
                     case "create_fire_compartment_review":
                         result = CreateFireCompartmentReview(parameters);

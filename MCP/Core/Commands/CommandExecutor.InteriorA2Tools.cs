@@ -394,6 +394,14 @@ namespace RevitMCP.Core
                                 alignedTo = walk.Id.GetIdValue();
                             }
                         }
+                        // 長算式依紙面寬度換行，避免超出圖框
+                        double wrapMm = parameters["textWrapWidthMm"]?.Value<double>() ?? 100;
+                        if (wrapMm > 0)
+                        {
+                            double hMm = (type.get_Parameter(BuiltInParameter.TEXT_SIZE)?.AsDouble() ?? 2.0 / 304.8) * 304.8;
+                            double charMm = IrMeasureCharWidthMm(doc, view, type.Id, hMm);
+                            lines = lines.SelectMany(l => IrAreaDetailLayout.WrapFormula(l, wrapMm / charMm)).ToList();
+                        }
                         var note = IrCreateText(doc, view, M2Ft(tx, ty), string.Join("\r", lines), type.Id);
                         Autodesk.Revit.DB.Group g = doc.Create.NewGroup(new List<ElementId> { note.Id });
                         try { g.GroupType.Name = groupName; } catch { warnings.Add($"Group 名稱「{groupName}」已存在"); }
@@ -972,7 +980,7 @@ namespace RevitMCP.Core
             if (!(plan is ViewPlan vp) || vp.GenLevel == null) throw new Exception("請指定裝修後樓層平面視圖（ViewPlan）");
             Phase phase = A2ViewPhase(doc, plan);
             bool dryRun = parameters["dryRun"]?.Value<bool>() ?? false;
-            string legendName = parameters["legendName"]?.Value<string>() ?? $"圖例_隔間牆_{vp.GenLevel.Name}";
+            string legendName = parameters["legendName"]?.Value<string>() ?? $"室裝審查_圖例_隔間牆_{A2LegendZoneLevel(plan, parameters["zoneName"]?.Value<string>(), warnings)}";
             string seedName = parameters["seedLegendName"]?.Value<string>();
             var include = A2StrList(parameters["includeTypeKeywords"]); // 預設：規劃（視圖）階段建立的所有 Type
             var excludeNames = new HashSet<string>(A2StrList(parameters["excludeTypeNames"]), StringComparer.Ordinal);
@@ -1234,6 +1242,25 @@ namespace RevitMCP.Core
             }
             if (parts.Count == 0) return (null, "（無主體層）");
             return (string.Join(";", parts.Distinct()), string.Join("；", labels.Distinct()));
+        }
+
+        /// <summary>
+        /// Legend 名稱後綴＝區域＋樓層：取來源視圖名稱開頭「<區域><樓層>」（例「宿舍1FL_規劃平面圖_裝修後」→宿舍1FL、「餐廳B1FL平面圖_裝修後」→餐廳B1FL），
+        /// 樓層統一寫成 xFL（餐廳2F→餐廳2FL）；名稱無區域時用 zoneName，否則只有樓層並警告。
+        /// </summary>
+        internal static string A2LegendZoneLevel(View view, string zoneName, List<string> warnings)
+        {
+            string name = view?.Name ?? "";
+            string levelName = (view as ViewPlan)?.GenLevel?.Name ?? "";
+            string zone = null, lvl = null;
+            var m = Regex.Match(name, @"^(?<zone>[^_\s\-\d]*?)(?<lvl>B?\d+)\s*F(L)?", RegexOptions.IgnoreCase);
+            if (!m.Success) m = Regex.Match(levelName, @"^(?<zone>[^_\s\-\d]*?)(?<lvl>B?\d+)\s*F(L)?", RegexOptions.IgnoreCase);
+            if (m.Success) { zone = m.Groups["zone"].Value.Trim(); lvl = m.Groups["lvl"].Value.ToUpperInvariant() + "FL"; }
+            else lvl = levelName;
+            if (!string.IsNullOrWhiteSpace(zoneName)) zone = zoneName.Trim();
+            if (string.IsNullOrEmpty(zone))
+                warnings?.Add($"視圖「{name}」名稱沒有區域（例：宿舍、餐廳），Legend 後綴只有樓層「{lvl}」；請以 zoneName 指定區域");
+            return (zone ?? "") + lvl;
         }
 
         private static string A2WallFunctionName(WallType t)
