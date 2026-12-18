@@ -15,6 +15,7 @@ namespace RevitMCP.Core
         const double FtMm = 304.8;
         const double MmFt = 1.0 / 304.8;
         const double Tol = 5.0;
+        const int LabelTimeoutMs = 120000;   // DWG 要先經 ODA 轉檔，大圖超過 20 秒
 
         public class BeamData
         {
@@ -28,7 +29,69 @@ namespace RevitMCP.Core
             public double Angle { get; set; }
         }
 
-        class LabelData { public string Text; public double X; public double Y; public double RawX; public double RawY; }
+        class LabelData
+        {
+            public string Text; public double X; public double Y; public double RawX; public double RawY;
+            // 給了 sizeTableCsv 時才有：查表結果（mm）；Size == false 表示表上查不到
+            public bool Size; public double SizeW; public double SizeD; public string SizeSource; public int SizeLine;
+        }
+
+        const string BeamNumberParam = "梁號";
+        const double OrthoReachMm = 2500.0;   // 與名稱對應模式相同
+        const double SizeTolMm = 6.0;         // 與 audit_dwg_import 的 SIZE_TOL 一致
+
+        // 尺寸表模式的回報
+        class SizeTableReport
+        {
+            public readonly List<object> TableMiss = new List<object>();
+            public readonly List<object> LabelAmbiguous = new List<object>();
+            public readonly List<object> TableDrawingMismatch = new List<object>();
+            public readonly List<object> NoLabel = new List<object>();
+            public readonly Dictionary<string, int> SizeUse = new Dictionary<string, int>();
+            public int Written;
+        }
+
+        // 取排名第一的標籤（在 reachMm 內才算），記為已用，再交給 SymFromSizeTable 定尺寸
+        static FamilySymbol PickBySizeTable(Document doc, FamilySymbol baseSym, BeamData b, List<(LabelData l, double d)> ranked,
+            double reachMm, double defaultDepthMm, string wp, string dp, SizeTableReport rep, HashSet<string> used, out string code)
+        {
+            code = null;
+            if (ranked.Count == 0 || ranked[0].d >= reachMm)
+                return SymFromSizeTable(doc, baseSym, b, null, null, 0, defaultDepthMm, wp, dp, rep);
+            var pick = ranked[0].l;
+            used.Add(LabelKey(pick));
+            code = pick.Text;
+            (LabelData l, double d)? second = ranked.Count > 1 ? ranked[1] : ((LabelData l, double d)?)null;
+            return SymFromSizeTable(doc, baseSym, b, pick, second, ranked[0].d, defaultDepthMm, wp, dp, rep);
+        }
+
+        // 一根樑：依已選好的標籤（或 null）定尺寸並取型別。寬深照表；查不到或無標籤時寬取雙線、深取族群預設
+        static FamilySymbol SymFromSizeTable(Document doc, FamilySymbol baseSym, BeamData b, LabelData lb,
+            (LabelData l, double d)? second, double nearestDistMm, double defaultDepthMm,
+            string wp, string dp, SizeTableReport rep)
+        {
+            var pos = new { x = Math.Round(b.Center.X * FtMm, 1), y = Math.Round(b.Center.Y * FtMm, 1), lengthMm = Math.Round(b.LengthMm) };
+            if (lb == null)
+            {
+                rep.NoLabel.Add(new { pos.x, pos.y, pos.lengthMm, drawingWidth = Math.Round(b.WidthMm) });
+                return DwgColumnExecutor.GetOrCreate(doc, baseSym, b.WidthMm, defaultDepthMm, wp, dp);
+            }
+            string code = lb.Text;
+            if (second.HasValue && second.Value.d < 2.0 * nearestDistMm)
+                rep.LabelAmbiguous.Add(new { code, other = second.Value.l.Text, distMm = Math.Round(nearestDistMm), otherDistMm = Math.Round(second.Value.d), pos.x, pos.y });
+
+            if (!lb.Size)
+            {
+                rep.TableMiss.Add(new { code, pos.x, pos.y, drawingWidth = Math.Round(b.WidthMm) });
+                return DwgColumnExecutor.GetOrCreate(doc, baseSym, b.WidthMm, defaultDepthMm, wp, dp);
+            }
+            if (Math.Abs(b.WidthMm - lb.SizeW) > SizeTolMm)
+                rep.TableDrawingMismatch.Add(new { code, tableWidth = lb.SizeW, drawingWidth = Math.Round(b.WidthMm), csvLine = lb.SizeLine, pos.x, pos.y });
+
+            string key = $"{code} → {lb.SizeW:F0}x{lb.SizeD:F0} ({lb.SizeSource})";
+            rep.SizeUse[key] = rep.SizeUse.TryGetValue(key, out int n) ? n + 1 : 1;
+            return DwgColumnExecutor.GetOrCreate(doc, baseSym, lb.SizeW, lb.SizeD, wp, dp);
+        }
 
         public static object GetDwgBeamLayers(Document doc)
         {
@@ -42,6 +105,9 @@ namespace RevitMCP.Core
             if (cads.Count == 0) throw new Exception("目前視圖中找不到任何 CAD 連結或匯入");
 
             var layerNames = new HashSet<string>();
+            // 每圖層線段數：與 CollectLayerLines（preview_dwg_beams 的 rawLineCount）同一收集規則——
+            // Line 算 1 段；PolyLine 每個長度 > 0.005 ft 的相鄰頂點算 1 段（零長略過）；其餘幾何不計。
+            var lineCounts = new Dictionary<string, int>();
             var opts = new Options { ComputeReferences = true, View = vp };
 
             foreach (var cad in cads)
@@ -59,7 +125,18 @@ namespace RevitMCP.Core
                         if (obj.GraphicsStyleId == ElementId.InvalidElementId) continue;
                         var gs = doc.GetElement(obj.GraphicsStyleId) as GraphicsStyle;
                         if (gs?.GraphicsStyleCategory == null) continue;
-                        layerNames.Add(gs.GraphicsStyleCategory.Name);
+                        string lname = gs.GraphicsStyleCategory.Name;
+                        layerNames.Add(lname);
+                        int segs = 0;
+                        if (obj is Line) segs = 1;
+                        else if (obj is PolyLine plc)
+                        {
+                            var pts = plc.GetCoordinates();
+                            for (int i = 0; i < pts.Count - 1; i++)
+                                if (pts[i].DistanceTo(pts[i + 1]) > 0.005) segs++;
+                        }
+                        lineCounts.TryGetValue(lname, out int prev);
+                        lineCounts[lname] = prev + segs;
                     }
                 }
             }
@@ -77,6 +154,7 @@ namespace RevitMCP.Core
                 cadCount = cads.Count,
                 layerCount = sortedLayers.Count,
                 layers = sortedLayers,
+                layerDetails = sortedLayers.Select(l => new { name = l, lineCount = lineCounts.TryGetValue(l, out int c) ? c : 0 }).ToList(),
                 suggestedLayer = suggested
             };
         }
@@ -95,7 +173,13 @@ namespace RevitMCP.Core
             var xBeams = beams.Where(b => b.IsXAligned).ToList();
             var yBeams = beams.Where(b => b.IsYAligned).ToList();
 
-            return new
+            // 提案：@sx89514（issue #150）。選填，預設 false；false 時回傳形狀與舊版完全相同。
+            bool includeGeometry = p["includeGeometry"]?.Value<bool>() ?? false;
+            // 為避免原始線段過多造成回應過大的上限（選填，預設 5000；0 = 不限制）。僅在 includeGeometry 時有效。
+            int maxRawLines = p["maxRawLines"]?.Value<int>() ?? 5000;
+            if (maxRawLines < 0) throw new Exception("maxRawLines 不可為負數（0 = 不限制）");
+
+            var summary = new
             {
                 layerName = layerName,
                 totalBeams = beams.Count,
@@ -108,6 +192,32 @@ namespace RevitMCP.Core
                     isX = b.IsXAligned,
                     isY = b.IsYAligned
                 })
+            };
+            if (!includeGeometry) return summary;
+
+            // includeGeometry：回傳全部中心線與原始線段。Revit 內部單位為英尺，這裡統一換成公釐
+            // （座標來自 GetInstanceGeometry，與建樑/建牆使用的專案座標系相同）。
+            Func<double, double> mm = v => Math.Round(v * FtMm, 1);
+            var rawSource = (maxRawLines > 0 ? lines.Take(maxRawLines) : lines).ToList();
+            return new
+            {
+                summary.layerName,
+                summary.totalBeams,
+                summary.xAlignedCount,
+                summary.yAlignedCount,
+                summary.otherCount,
+                summary.sampleBeams,
+                centerlines = beams.Select(b => new {
+                    sx = mm(b.StartPoint.X), sy = mm(b.StartPoint.Y),
+                    ex = mm(b.EndPoint.X), ey = mm(b.EndPoint.Y),
+                    width_mm = Math.Round(b.WidthMm, 1)
+                }).ToList(),
+                rawLineCount = lines.Count,
+                rawLinesTruncated = rawSource.Count < lines.Count,
+                rawLines = rawSource.Select(l => new[] {
+                    mm(l.GetEndPoint(0).X), mm(l.GetEndPoint(0).Y),
+                    mm(l.GetEndPoint(1).X), mm(l.GetEndPoint(1).Y)
+                }).ToList()
             };
         }
 
@@ -132,6 +242,19 @@ namespace RevitMCP.Core
 
             if (!isQuickMode && !isLabelMode)
                 throw new Exception("必須提供 typeName (快速模式) 或至少一個文字圖層 (名稱對應模式)");
+
+            // 尺寸表模式：寬深照人審過的 CSV，樑號寫進「梁號」參數
+            string sizeTableCsv = p["sizeTableCsv"]?.Value<string>()?.Trim();
+            bool sizeMode = !string.IsNullOrEmpty(sizeTableCsv);
+            if (sizeMode)
+            {
+                if (isQuickMode)
+                    throw new Exception("sizeTableCsv 與 typeName（快速模式）只能擇一");
+                if (!isLabelMode)
+                    throw new Exception("給了 sizeTableCsv 時必須給樑號文字圖層（textLayerNameX 或 textLayerNameY）");
+                if (!System.IO.File.Exists(sizeTableCsv))
+                    throw new Exception($"找不到尺寸表 CSV：{sizeTableCsv}（先用 export_dwg_size_table 匯出）");
+            }
 
             var bLv = vp.GenLevel;
             if (bLv == null) throw new Exception("無法取得基準樓層");
@@ -160,6 +283,15 @@ namespace RevitMCP.Core
             string wp = null, dp = null;
             DetectParams(baseSym, ref wp, ref dp); // 樑通常 b, h 或 寬度, 深度
 
+            double defaultDepthMm = 0;
+            if (sizeMode)
+            {
+                if (wp == null || dp == null)
+                    throw new Exception($"族群「{baseSym.Family.Name}」找不到寬／深參數（b/h、寬度/深度…），尺寸表模式無法建型別");
+                defaultDepthMm = (baseSym.LookupParameter(dp)?.AsDouble() ?? 0) * FtMm;
+            }
+            string csvForLabels = sizeMode ? sizeTableCsv : null;
+
             List<LabelData> labelsX = null;
             List<LabelData> labelsY = null;
             string labelStatus = "skipped";
@@ -169,14 +301,19 @@ namespace RevitMCP.Core
             {
                 try
                 {
-                    labelsX = string.IsNullOrEmpty(textLayerNameX) ? null : ReadLabelsFromCad(doc, vp, textLayerNameX, beams.Select(b => b.Center).ToList());
-                    labelsY = string.IsNullOrEmpty(textLayerNameY) ? null : ReadLabelsFromCad(doc, vp, textLayerNameY, beams.Select(b => b.Center).ToList());
+                    labelsX = string.IsNullOrEmpty(textLayerNameX) ? null : ReadLabelsFromCad(doc, vp, textLayerNameX, beams.Select(b => b.Center).ToList(), csvForLabels);
+                    labelsY = string.IsNullOrEmpty(textLayerNameY) ? null : ReadLabelsFromCad(doc, vp, textLayerNameY, beams.Select(b => b.Center).ToList(), csvForLabels);
                     labelStatus = (labelsX != null || labelsY != null) ? "ok" : "no_worker";
                     if (labelsX == null && labelsY == null)
-                        labelWarning = "找不到 ezdxf_worker.py 或無法取得 CAD 檔案路徑";
+                        labelWarning = "找不到 ezdxf_worker.py，或視圖內沒有能取得原始檔路徑的連結 CAD";
                     
                     if (labelsX != null) labelsX = FilterLabels(labelsX, beams.Where(b => b.IsXAligned).Select(b => b.Center).ToList());
                     if (labelsY != null) labelsY = FilterLabels(labelsY, beams.Where(b => b.IsYAligned).Select(b => b.Center).ToList());
+                }
+                catch (Exception ex) when (sizeMode)
+                {
+                    // 尺寸表模式靠標籤定尺寸，讀不到就不建，免得整批退回幾何尺寸卻像成功
+                    throw new Exception("尺寸表模式讀取樑號失敗：" + ex.Message.Replace("NO_ODA:", ""));
                 }
                 catch (Exception ex) when (ex.Message.StartsWith("NO_ODA:"))
                 {
@@ -190,10 +327,24 @@ namespace RevitMCP.Core
                 }
             }
 
+            if (sizeMode)
+            {
+                if (labelsX == null && labelsY == null)
+                    throw new Exception("尺寸表模式讀不到樑號：" + labelWarning);
+                // 0 筆編號時每根都會退回幾何尺寸、看起來卻建成功了：直接擋，多半是圖層名給錯
+                int codes = (labelsX ?? new List<LabelData>()).Concat(labelsY ?? new List<LabelData>())
+                    .Select(LabelKey).Distinct().Count();
+                if (codes == 0)
+                    throw new Exception("樑號文字圖層上沒有任何編號（非編號文字已濾掉）；請確認 textLayerNameX / textLayerNameY");
+            }
+
             int ok = 0, fail = 0;
             var errors = new List<string>();
             var unmatchedLabels = new List<string>();
             var typeMapping = new List<string>();
+            var sizeRep = sizeMode ? new SizeTableReport() : null;
+            Definition numberDef = null;
+            string numberParamAction = null;
 
             var orthogonalBeams = beams.Where(b => b.IsXAligned || b.IsYAligned).ToList();
             var diagonalBeams = beams.Where(b => !b.IsXAligned && !b.IsYAligned).ToList();
@@ -204,6 +355,8 @@ namespace RevitMCP.Core
                 tr.Start();
                 if (!baseSym.IsActive) { baseSym.Activate(); doc.Regenerate(); }
                 if (quickModeSym != null && !quickModeSym.IsActive) { quickModeSym.Activate(); doc.Regenerate(); }
+                if (sizeMode)
+                    numberDef = SharedParamHelper.EnsureInstanceTextParam(doc, BeamNumberParam, BuiltInCategory.OST_StructuralFraming, out numberParamAction);
 
                 // 第一波：正交樑（優先消耗文字標籤，避免干擾第二波）
                 foreach (var b in orthogonalBeams)
@@ -211,7 +364,17 @@ namespace RevitMCP.Core
                     try
                     {
                         FamilySymbol sym = null;
-                        if (isQuickMode)
+                        string numberToWrite = null;
+                        if (sizeMode)
+                        {
+                            var ranked = ((b.IsXAligned ? labelsX : labelsY) ?? new List<LabelData>())
+                                .Where(l => !usedLabelKeys.Contains(LabelKey(l)))
+                                .Select(l => (l, d: b.Center.DistanceTo(new XYZ(l.X, l.Y, b.Center.Z)) * FtMm))
+                                .OrderBy(t => t.d).Take(2).ToList();
+                            sym = PickBySizeTable(doc, baseSym, b, ranked, OrthoReachMm, defaultDepthMm, wp, dp, sizeRep,
+                                usedLabelKeys, out numberToWrite);
+                        }
+                        else if (isQuickMode)
                         {
                             sym = quickModeSym;
                         }
@@ -237,7 +400,9 @@ namespace RevitMCP.Core
                             }
                         }
                         if (sym == null) { fail++; continue; }
-                        PlaceBeamInstance(doc, b, bLv, sym, typeMapping, ref ok, beamRole);
+                        var inst = PlaceBeamInstance(doc, b, bLv, sym, typeMapping, ref ok, beamRole);
+                        if (inst != null && numberDef != null && numberToWrite != null && SharedParamHelper.SetText(inst, numberDef, numberToWrite))
+                            sizeRep.Written++;
                     }
                     catch (Exception ex) { fail++; errors.Add(ex.Message); }
                 }
@@ -248,7 +413,19 @@ namespace RevitMCP.Core
                     try
                     {
                         FamilySymbol sym = null;
-                        if (isQuickMode)
+                        string numberToWrite = null;
+                        if (sizeMode)
+                        {
+                            // X、Y 給同一個文字圖層時兩份清單是同一批標籤；依座標去重，否則每根斜樑都會被誤列「編號不確定」
+                            var ranked = (labelsX ?? new List<LabelData>()).Concat(labelsY ?? new List<LabelData>())
+                                .Where(l => !usedLabelKeys.Contains(LabelKey(l)))
+                                .GroupBy(LabelKey).Select(g => g.First())
+                                .Select(l => (l, d: PointToLineDistanceMm(new XYZ(l.X, l.Y, b.Center.Z), b.StartPoint, b.EndPoint)))
+                                .OrderBy(t => t.d).Take(2).ToList();
+                            sym = PickBySizeTable(doc, baseSym, b, ranked, b.WidthMm / 2.0 + 500.0, defaultDepthMm, wp, dp, sizeRep,
+                                usedLabelKeys, out numberToWrite);
+                        }
+                        else if (isQuickMode)
                         {
                             sym = quickModeSym;
                         }
@@ -276,12 +453,42 @@ namespace RevitMCP.Core
                             }
                         }
                         if (sym == null) { fail++; continue; }
-                        PlaceBeamInstance(doc, b, bLv, sym, typeMapping, ref ok, beamRole);
+                        var inst = PlaceBeamInstance(doc, b, bLv, sym, typeMapping, ref ok, beamRole);
+                        if (inst != null && numberDef != null && numberToWrite != null && SharedParamHelper.SetText(inst, numberDef, numberToWrite))
+                            sizeRep.Written++;
                     }
                     catch (Exception ex) { fail++; errors.Add(ex.Message); }
                 }
 
                 tr.Commit();
+            }
+
+            if (sizeMode)
+            {
+                return new
+                {
+                    mode = "尺寸表模式",
+                    beamRole,
+                    familyName = baseSym.Family.Name,
+                    sizeTableCsv,
+                    numberParam = new { name = BeamNumberParam, action = numberParamAction },
+                    labelCountX = labelsX?.Count ?? 0,
+                    labelCountY = labelsY?.Count ?? 0,
+                    widthParam = wp,
+                    depthParam = dp,
+                    defaultDepthMm = Math.Round(defaultDepthMm),
+                    totalDetected = beams.Count,
+                    created = ok,
+                    failed = fail,
+                    numbersWritten = sizeRep.Written,
+                    typesUsed = typeMapping,
+                    sizeTable = sizeRep.SizeUse.OrderBy(kv => kv.Key).Select(kv => new { use = kv.Key, beams = kv.Value }).ToList(),
+                    tableMiss = sizeRep.TableMiss,
+                    labelAmbiguous = sizeRep.LabelAmbiguous,
+                    tableDrawingMismatch = sizeRep.TableDrawingMismatch,
+                    noLabel = sizeRep.NoLabel,
+                    errors = errors.Take(10).ToList()
+                };
             }
 
             return new
@@ -362,7 +569,8 @@ namespace RevitMCP.Core
                 bool isY = (angle >= 75 && angle <= 105);
 
                 int bestPair = -1;
-                double bestDist = 2000 * MmFt; 
+                // 上限由下方的 100–2500 mm 範圍檢查決定；原本起始值 2000 mm 讓 2000–2500 mm 的配對永遠選不到。
+                double bestDist = double.MaxValue;
                 
                 for (int j = i + 1; j < lines.Count; j++)
                 {
@@ -485,7 +693,7 @@ namespace RevitMCP.Core
             return pt.DistanceTo(closest) * FtMm;
         }
 
-        static void PlaceBeamInstance(Document doc, BeamData b, Level bLv, FamilySymbol sym, List<string> typeMapping, ref int ok, string beamRole)
+        static FamilyInstance PlaceBeamInstance(Document doc, BeamData b, Level bLv, FamilySymbol sym, List<string> typeMapping, ref int ok, string beamRole)
         {
             if (!sym.IsActive) { sym.Activate(); doc.Regenerate(); }
             if (!typeMapping.Contains(sym.Name) && typeMapping.Count < 10)
@@ -494,7 +702,7 @@ namespace RevitMCP.Core
             XYZ st = new XYZ(b.StartPoint.X, b.StartPoint.Y, bLv.Elevation);
             XYZ en = new XYZ(b.EndPoint.X, b.EndPoint.Y, bLv.Elevation);
             var inst = doc.Create.NewFamilyInstance(Line.CreateBound(st, en), sym, bLv, StructuralType.Beam);
-            if (inst == null) return;
+            if (inst == null) return null;
 
             // #117 依批次角色設定結構用途：大樑/地樑→Girder、次樑/小樑→Joist。
             // 對新建樑而言 INSTANCE_STRUCTURAL_USAGE_PARAM 為唯讀，須直接對 FamilyInstance.StructuralUsage 賦值。
@@ -515,6 +723,7 @@ namespace RevitMCP.Core
             if (zJust != null && !zJust.IsReadOnly) zJust.Set(0); // Top
 
             ok++;
+            return inst;
         }
 
         /// <summary>將批次樑角色字串對應到 Revit 結構用途；無法判定（空字串或未知）時回傳 null，維持族群預設。</summary>
@@ -561,7 +770,8 @@ namespace RevitMCP.Core
             catch { return null; }
         }
 
-        static List<LabelData> ReadLabelsFromCad(Document doc, ViewPlan vp, string textLayerName, List<XYZ> refPts)
+        static List<LabelData> ReadLabelsFromCad(Document doc, ViewPlan vp, string textLayerName, List<XYZ> refPts,
+            string sizeTableCsv = null)
         {
             string workerPath = FindWorkerScript();
             if (workerPath == null) return null;
@@ -571,43 +781,36 @@ namespace RevitMCP.Core
 
             double[] trialScales = { 1.0 / 304.8, 1.0 / 30.48, 1.0 / 0.3048, 1.0 / 25.4, 1.0 };
             var allLabels = new List<LabelData>();
+            int cadsRead = 0;
 
             foreach (var cad in cads)
             {
                 string filePath = GetCadFilePath(doc, cad);
                 if (filePath == null) continue;
 
-                var psi = new ProcessStartInfo
-                {
-                    FileName = "python",
-                    Arguments = $"\"{workerPath}\" \"{filePath}\" \"{textLayerName}\"",
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    CreateNoWindow = true
-                };
-
-                string output;
-                using (var proc = Process.Start(psi))
-                {
-                    output = proc.StandardOutput.ReadToEnd();
-                    proc.WaitForExit(20000);
-                }
-
-                if (string.IsNullOrWhiteSpace(output)) continue;
+                string args = $"\"{filePath}\" \"{textLayerName}\"";
+                if (!string.IsNullOrEmpty(sizeTableCsv)) args += $" \"{sizeTableCsv}\" beam";
+                var run = PythonWorker.Run(workerPath, args, LabelTimeoutMs);
+                string output = run.Stdout;
+                if (string.IsNullOrWhiteSpace(output))
+                    throw new Exception($"ezdxf_worker.py 無回應（{run.Python}，exit {run.ExitCode}）：" + run.Stderr.Trim());
 
                 var json = JObject.Parse(output);
                 string errorType = json["error_type"]?.Value<string>();
                 if (errorType == "no_oda")
                     throw new Exception("NO_ODA:" + json["error"]?.Value<string>());
-                if (json["error"] != null) continue; // 此 CAD 無此圖層，跳過
+                // 圖層沒有文字時 worker 回 success + 空 data，不是 error；error 一律是真的失敗（缺 ezdxf、
+                // 檔案解析失敗）。原本在這裡 continue，缺 ezdxf 就被報成「找不到 ezdxf_worker.py」（實機冒煙測試發現）
+                if (json["error"] != null)
+                    throw new Exception(json["error"].Value<string>() + $"（{run.Python}）");
+                cadsRead++;
 
-                var rawItems = new List<(string text, double rx, double ry)>();
+                var rawItems = new List<(string text, double rx, double ry, JObject size)>();
                 foreach (JObject item in json["data"] as JArray ?? new JArray())
                 {
                     string text = (item["text"]?.Value<string>() ?? "").Trim();
                     if (!string.IsNullOrEmpty(text))
-                        rawItems.Add((text, item["x"]?.Value<double>() ?? 0, item["y"]?.Value<double>() ?? 0));
+                        rawItems.Add((text, item["x"]?.Value<double>() ?? 0, item["y"]?.Value<double>() ?? 0, item["size"] as JObject));
                 }
                 if (rawItems.Count == 0) continue;
 
@@ -617,7 +820,7 @@ namespace RevitMCP.Core
                 foreach (var sc in trialScales)
                 {
                     double sumMinDist = 0;
-                    foreach (var (_, rx, ry) in rawItems)
+                    foreach (var (_, rx, ry, _) in rawItems)
                     {
                         var pt = transform.OfPoint(new XYZ(rx * sc, ry * sc, 0));
                         double minD = refPts.Count > 0 ? refPts.Min(c => c.DistanceTo(pt)) : 1e18;
@@ -626,14 +829,24 @@ namespace RevitMCP.Core
                     if (sumMinDist < bestErr) { bestErr = sumMinDist; bestScale = sc; }
                 }
 
-                foreach (var (text, rx, ry) in rawItems)
+                foreach (var (text, rx, ry, size) in rawItems)
                 {
                     var pt = transform.OfPoint(new XYZ(rx * bestScale, ry * bestScale, 0));
-                    allLabels.Add(new LabelData { Text = text, X = pt.X, Y = pt.Y, RawX = rx, RawY = ry });
+                    var lb = new LabelData { Text = text, X = pt.X, Y = pt.Y, RawX = rx, RawY = ry };
+                    if (size != null)
+                    {
+                        lb.Size = true;
+                        lb.SizeW = size["w"]?.Value<double>() ?? 0;
+                        lb.SizeD = size["d"]?.Value<double>() ?? 0;
+                        lb.SizeSource = size["source"]?.Value<string>();
+                        lb.SizeLine = size["line"]?.Value<int>() ?? 0;
+                    }
+                    allLabels.Add(lb);
                 }
             }
 
-            return allLabels.Count > 0 ? allLabels : null;
+            // null 只代表「沒有讀到任何 CAD」；讀到了但 0 筆標籤回傳空清單，狀態才不會被報成 no_worker
+            return cadsRead > 0 ? allLabels : null;
         }
 
         static string NormalizeX(string s)

@@ -7,7 +7,7 @@ import { Tool } from "@modelcontextprotocol/sdk/types.js";
 export const wallTools: Tool[] = [
     {
         name: "create_wall",
-        description: "在 Revit 中建立一面牆。需要指定起點、終點座標和高度。",
+        description: "建立非結構直線牆，座標與高度為公釐。可明確指定樓層與基本牆類型；未指定樓層時使用目前平面視圖的樓層，無樓層則報錯。定位線為牆中心線、基準偏移為零。回傳值會揭露實際採用的樓層與牆類型（LevelSource / WallTypeSource）。",
         inputSchema: {
             type: "object",
             properties: {
@@ -15,21 +15,24 @@ export const wallTools: Tool[] = [
                 startY: { type: "number", description: "起點 Y 座標（公釐）" },
                 endX: { type: "number", description: "終點 X 座標（公釐）" },
                 endY: { type: "number", description: "終點 Y 座標（公釐）" },
-                height: { type: "number", description: "牆高度（公釐）", default: 3000 },
-                wallType: { type: "string", description: "牆類型名稱（選填）" },
+                height: { type: "number", exclusiveMinimum: 0, description: "牆不連續高度（公釐）", default: 3000 },
+                levelId: { type: "integer", minimum: 1, description: "基準樓層 ID（選填；與 levelName 同時提供時必須一致）" },
+                levelName: { type: "string", minLength: 1, description: "基準樓層完整名稱（選填；需唯一且完全相符，找不到就報錯）" },
+                wallTypeId: { type: "integer", minimum: 1, description: "基本牆類型 ID（選填；與 wallType 同時提供時必須一致）" },
+                wallType: { type: "string", minLength: 1, description: "基本牆類型完整名稱（選填；找不到或重名時報錯）" },
             },
             required: ["startX", "startY", "endX", "endY"],
         },
     },
     {
         name: "create_floor",
-        description: "在 Revit 中建立樓板。需要指定邊界點座標。",
+        description: "在 Revit 中建立樓板。需要指定邊界點座標。回傳值會揭露實際採用的樓層與樓板類型。",
         inputSchema: {
             type: "object",
             properties: {
                 points: { type: "array", description: "樓板邊界點陣列", items: { type: "object", properties: { x: { type: "number" }, y: { type: "number" } } } },
-                levelName: { type: "string", description: "樓層名稱", default: "Level 1" },
-                floorType: { type: "string", description: "樓板類型名稱（選填）" },
+                levelName: { type: "string", minLength: 1, description: "樓層名稱（找不到會退回最低樓層，並在回傳值的 Warning / LevelFellBackToLowest 回報）", default: "Level 1" },
+                floorType: { type: "string", minLength: 1, description: "樓板類型名稱（選填；可用「族群名: 類型名」。指定了卻找不到或重名會報錯，未指定則用專案預設並以 FloorTypeSource 回報）" },
             },
             required: ["points"],
         },
@@ -43,7 +46,7 @@ export const wallTools: Tool[] = [
                 wallId: { type: "number", description: "要放置門的牆 ID" },
                 locationX: { type: "number", description: "門在牆上的位置 X 座標（公釐）" },
                 locationY: { type: "number", description: "門在牆上的位置 Y 座標（公釐）" },
-                doorType: { type: "string", description: "門類型名稱（選填）" },
+                doorType: { type: "string", minLength: 1, description: "門類型名稱（選填；可用「族群名: 類型名」。指定了卻找不到或重名會報錯，不會自動換成別的類型）" },
                 sourceElementId: { type: "number", description: "來源門 ID（選填，用於複製其類型、參數與朝向）" },
             },
             required: ["wallId", "locationX", "locationY"],
@@ -58,7 +61,7 @@ export const wallTools: Tool[] = [
                 wallId: { type: "number", description: "要放置窗的牆 ID" },
                 locationX: { type: "number", description: "窗在牆上的位置 X 座標（公釐）" },
                 locationY: { type: "number", description: "窗在牆上的位置 Y 座標（公釐）" },
-                windowType: { type: "string", description: "窗類型名稱（選填）" },
+                windowType: { type: "string", minLength: 1, description: "窗類型名稱（選填；可用「族群名: 類型名」。指定了卻找不到或重名會報錯，不會自動換成別的類型）" },
                 sourceElementId: { type: "number", description: "來源窗 ID（選填，用於複製其類型、參數與朝向）" },
             },
             required: ["wallId", "locationX", "locationY"],
@@ -116,48 +119,54 @@ export const wallTools: Tool[] = [
         },
     },
     {
-        name: "unjoin_wall_joins",
-        description: "取消牆體與柱子等元素的幾何接合關係。常用於元素上色前的前置作業。",
-        inputSchema: {
-            type: "object",
-            properties: {
-                wallIds: { type: "array", items: { type: "number" }, description: "要取消接合的牆體 Element ID 列表" },
-                viewId: { type: "number", description: "視圖 ID" },
-            },
-        },
-    },
-    {
         name: "rejoin_wall_joins",
-        description: "恢復先前由 unjoin_wall_joins / unjoin_column_joins / unjoin_element_joins 取消的接合關係（共用 pair 儲存，限同一 Revit session）。",
+        description: "恢復先前由 unjoin_element_joins 取消的接合關係（共用 pair 儲存，限同一 Revit session）。",
         inputSchema: { type: "object", properties: {} },
     },
     {
-        name: "unjoin_column_joins",
-        description: "以柱子為中心解除其與鄰近元素的幾何接合，涵蓋牆、樓板、結構樑。未指定 columnIds 時預設整個專案所有柱（或 viewId 內的柱）。可用 rejoin_wall_joins 還原（限同一 Revit session）。",
-        inputSchema: {
-            type: "object",
-            properties: {
-                columnIds: { type: "array", items: { type: "number" }, description: "要處理的柱子 Element ID 列表（選填，預設為全部柱）" },
-                viewId: { type: "number", description: "視圖 ID（選填，未給 columnIds 時用來限縮範圍）" },
-            },
-        },
-    },
-    {
         name: "unjoin_element_joins",
-        description: "通用版：以任一類別為中心解除其與指定 target 類別的幾何接合。預設 target 為 8 類（Walls、Floors、Columns、StructuralColumns、StructuralFraming、StructuralFoundation、Roofs、Ceilings）。共用 _unjoinedPairs，可用 rejoin_wall_joins 還原（限同一 Revit session）。",
+        description: "以指定來源類別為中心，解除其與鄰近 target 類別元素的幾何接合（BoundingBox 外擴 1 ft 搜尋）。預設 target 為 8 類（Walls、Floors、Columns、StructuralColumns、StructuralFraming、StructuralFoundation、Roofs、Ceilings）。常見用法：牆-柱（上色前置）＝ sourceCategory: Walls、targetCategories: [Columns, StructuralColumns]；柱本位 ＝ sourceCategories: [Columns, StructuralColumns]、targetCategories: [Walls, Floors, StructuralFraming]。解除的配對存在同一份 session 儲存，可用 rejoin_wall_joins 還原（限同一 Revit session）。",
         inputSchema: {
             type: "object",
             properties: {
-                sourceCategory: { type: "string", description: "來源類別名稱（不含 OST_ 前綴，例如 StructuralFraming、Walls、Floors）" },
+                sourceCategory: { type: "string", description: "來源類別名稱（不含 OST_ 前綴，例如 StructuralFraming、Walls、Floors）。與 sourceCategories 擇一" },
+                sourceCategories: {
+                    type: "array",
+                    items: { type: "string" },
+                    description: "多個來源類別（例如 [\"Columns\", \"StructuralColumns\"] 一次涵蓋建築柱與結構柱）。與 sourceCategory 擇一",
+                },
                 targetCategories: {
                     type: "array",
                     items: { type: "string" },
                     description: "目標類別名稱陣列（選填，預設 8 類：Walls、Floors、Columns、StructuralColumns、StructuralFraming、StructuralFoundation、Roofs、Ceilings）",
                 },
-                elementIds: { type: "array", items: { type: "number" }, description: "要處理的來源 Element ID 列表（選填，預設為該類別全部）" },
+                elementIds: { type: "array", items: { type: "number" }, description: "要處理的來源 Element ID 列表（選填，預設為來源類別全部）" },
                 viewId: { type: "number", description: "視圖 ID（選填，未給 elementIds 時用來限縮範圍）" },
             },
-            required: ["sourceCategory"],
+        },
+    },
+    {
+        name: "join_element_geometry",
+        description: "接合實體重疊的元素（柱切牆、牆與樓板等）。以指定來源類別為中心，與「實體真的相交」的 target 類別元素做幾何接合（JoinGeometry）。只接合實體重疊者（ElementIntersectsElementFilter），不會把只是靠近的元素硬接起來；已接合的配對略過。sourceCuts=true（預設）時確保來源元素切割目標元素（例如柱切牆）。預設 target 為 Walls、Floors、StructuralFraming。常見用法：柱切牆 ＝ sourceCategories: [StructuralColumns, Columns]、targetCategories: [Walls]。dryRun=true（預設）只列出會接合的配對，不改模型。反向操作為 unjoin_element_joins。",
+        inputSchema: {
+            type: "object",
+            properties: {
+                sourceCategory: { type: "string", description: "來源類別名稱（不含 OST_ 前綴，例如 StructuralColumns、Walls）。與 sourceCategories 擇一" },
+                sourceCategories: {
+                    type: "array",
+                    items: { type: "string" },
+                    description: "多個來源類別（例如 [\"StructuralColumns\", \"Columns\"]）。與 sourceCategory 擇一",
+                },
+                targetCategories: {
+                    type: "array",
+                    items: { type: "string" },
+                    description: "目標類別名稱陣列（選填，預設 Walls、Floors、StructuralFraming）",
+                },
+                elementIds: { type: "array", items: { type: "number" }, description: "要處理的來源 Element ID 列表（選填，預設為來源類別全部）" },
+                viewId: { type: "number", description: "視圖 ID（選填，未給 elementIds 時用來限縮範圍）" },
+                sourceCuts: { type: "boolean", description: "接合後確保來源元素切割目標元素（預設 true）" },
+                dryRun: { type: "boolean", description: "true（預設）只列出會接合的配對；false 才寫入模型" },
+            },
         },
     },
     {
@@ -298,6 +307,73 @@ export const wallTools: Tool[] = [
                 copyCutForegroundToSurface: { type: "boolean", description: "Custom：把各層材料設定後的剖切前景圖案和顏色複製到表面前景。剖切前景無圖案時清除表面前景。預設 false" },
                 clearSurfaceBackground: { type: "boolean", description: "Custom：清除各層材料的表面背景圖案。預設 false" },
                 dryRun: { type: "boolean", description: "true 時只回報計畫、對應與阻擋，不改模型", default: true },
+            },
+        },
+    },
+    {
+        name: "adjust_wall_tops_to_structure",
+        description: "牆頂貼齊梁底或樓板底：沿每道牆取幾個測站往正上方打射線（含連結模型），找最近的結構梁底或樓板底，把牆的「頂部約束＋頂部偏移」改到那個高度（原本有頂部約束就沿用，沒有就取不高於目標的最高樓層）。和 join_wall_tops 不同：join_wall_tops 只做幾何接合、不改牆高；本工具改牆高。牆只有一部分在梁下時取板底並在 Note 提醒，寫入後可再跑 join_wall_tops 讓梁切牆。落在柱內的測站（牆端埋進柱、柱把梁切斷）略過，Hits 標 column、Note 註明個數。已附著（attach）的牆頂、非基本牆不處理。梁板之後移動不會自動跟著，要重跑。dryRun=true（預設）只列出每道牆的目前牆頂、目標牆頂與命中的梁板。",
+        inputSchema: {
+            type: "object",
+            properties: {
+                wallIds: {
+                    type: "array",
+                    items: { type: "number" },
+                    description: "要處理的牆 ElementId。優先於 levelNames；兩者都省略＝目前視圖可見的牆。",
+                },
+                levelNames: {
+                    type: "array",
+                    items: { type: "string" },
+                    description: "處理這些樓層（以牆的基準樓層判斷）的全部牆。",
+                },
+                includeLinks: {
+                    type: "boolean",
+                    description: "連結模型裡的梁、樓板也算（結構常在連結檔）。",
+                    default: true,
+                },
+                clearanceMm: {
+                    type: "number",
+                    description: "牆頂距梁底／板底留的縫（mm），例如 20 留填縫。",
+                    default: 0,
+                },
+                minHeightMm: {
+                    type: "number",
+                    description: "距牆底多少以內的命中忽略，避開牆站著的那片樓板（mm）。",
+                    default: 1500,
+                },
+                maxHeightMm: {
+                    type: "number",
+                    description: "往上找多高（mm，從牆底算）。超過就視為上方沒有梁板。",
+                    default: 8000,
+                },
+                dryRun: {
+                    type: "boolean",
+                    description: "true（預設）＝只列出結果，不改牆。確認後以 false 寫入（單一交易）。",
+                    default: true,
+                },
+            },
+        },
+    },
+    {
+        name: "create_wall_sweeps",
+        description: "在指定牆上用牆飾條（Wall Sweep）或分隔縫（Reveal）把牆等分：垂直方向沿牆長、水平方向沿牆高，divisions 等分會建立 divisions-1 條。可指定既有輪廓，或給 profileWidth/profileDepth 自動新建矩形輪廓族群。先用 listOnly 查專案有哪些飾條類型與輪廓，或用 dryRun 預覽等分位置。",
+        inputSchema: {
+            type: "object",
+            properties: {
+                wallId: { type: "number", description: "要加飾條的牆 Element ID" },
+                divisions: { type: "number", description: "等分數（5 等分會建立 4 條）", default: 5 },
+                orientation: { type: "string", enum: ["vertical", "horizontal"], description: "vertical=垂直飾條沿牆長等分；horizontal=水平飾條沿牆高等分", default: "vertical" },
+                sweepKind: { type: "string", enum: ["sweep", "reveal"], description: "sweep=凸出的牆飾條；reveal=內凹的分隔縫", default: "sweep" },
+                wallSide: { type: "string", enum: ["exterior", "interior"], description: "附著在牆的哪一側", default: "exterior" },
+                distanceMeasuredFrom: { type: "string", enum: ["base", "top"], description: "水平飾條的距離基準（垂直飾條不適用）", default: "base" },
+                profileTypeId: { type: "number", description: "指定既有輪廓類型的 Element ID（選填，優先於自動建輪廓）" },
+                profileWidth: { type: "number", description: "自動建矩形輪廓的寬度 mm（沿牆面方向）；與 profileDepth 都給才會建立" },
+                profileDepth: { type: "number", description: "自動建矩形輪廓的凸出深度 mm（垂直牆面方向）" },
+                profileFamilyName: { type: "string", description: "自動建立的輪廓族群名稱（選填，預設 MCP-矩形輪廓-寬x深）" },
+                baseTypeId: { type: "number", description: "要複製的來源飾條類型 Element ID（選填，預設取第一個）" },
+                typeName: { type: "string", description: "新建飾條類型的名稱（選填）" },
+                listOnly: { type: "boolean", description: "只回報專案現有的飾條類型與輪廓清單，不動模型", default: false },
+                dryRun: { type: "boolean", description: "只預演等分位置，不建立元素", default: false },
             },
         },
     },
