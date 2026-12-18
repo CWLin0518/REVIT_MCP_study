@@ -25,7 +25,9 @@ Revit Add-in (C#)
   -> Revit API
 ```
 
-There is also an optional embedded-chat direction where a Revit WPF window can call an AI API directly. That embedded option is separate from the MCP stdio server path.
+The add-in also ships one in-Revit WPF surface of its own: the **camera-manager dockable pane** (`MCP/UI/`, registered in `OnStartup` under a fixed GUID). It is driven by a ribbon button and Revit events, calls the Revit API directly on the UI thread, and never goes through the WebSocket bridge — so a session with no MCP client connected still has a working pane.
+
+Separately, there is an optional embedded-chat *direction* where a Revit WPF window would call an AI API directly. That one is still hypothetical — nothing in the repo implements it — and is unrelated to both the MCP stdio path and the pane above.
 
 A second, unrelated stdio MCP server ships in the repo: `scripts/monstrare_mcp_server.py` exposes the Monstrare kanban cards (`tools/kanban/cards/*.json`) as MCP tools. It does not talk to Revit and is not part of the bridge above. See "Monstrare" below.
 
@@ -35,9 +37,9 @@ These counts must be derived from source, not copied by memory.
 
 | Item | Current Count | Source of Truth |
 |---|---:|---|
-| Runtime MCP tools | 246 | `registerRevitTools()` from `MCP-Server/src/tools/index.ts` |
-| Domain SOP files | 85 | `domain/*.md` except `domain/README.md`, plus `domain/references/*.md` |
-| Claude skills | 64 | `.claude/skills/*/SKILL.md` |
+| Runtime MCP tools | 328 | `registerRevitTools()` from `MCP-Server/src/tools/index.ts` |
+| Domain SOP files | 124 | `domain/*.md` except `domain/README.md`, plus `domain/references/*.md` |
+| Claude skills | 73 | `.claude/skills/*/SKILL.md` |
 
 When these numbers change, update `CLAUDE.md`, `README.md`, `README.zh-TW.md`, `docs/DOCUMENT_AUDIENCE_INVENTORY.md`, and any public site copy that makes grand-total claims. Then run `scripts/verify-qaqc.ps1 -SkipBuild -SkipDeploy`.
 
@@ -114,6 +116,11 @@ If pulling the 2026-07-17 cleanup commit fails with "local changes would be over
 | `MCP/Core/CommandExecutor.cs` | Main command dispatcher |
 | `MCP/Core/Commands/*.cs` | Command modules split by workflow area |
 | `MCP/Core/RevitCompatibility.cs` | Cross-version `ElementId` helpers |
+| `MCP/UI/CameraManagerPaneProvider.cs` | `IDockablePaneProvider` for the camera-manager pane. The pane's `FrameworkElement` must be constructed in `OnStartup` — Revit never rebuilds that instance after `RegisterDockablePane` |
+| `MCP/UI/CameraManagerPanelControl.cs` | The pane itself: WPF built in code, no XAML. Styling comes only from `MCP/UI/CameraManagerTheme.cs` (every container needs an explicit `Background`; the pane host paints black behind a transparent one) |
+| `MCP/Core/CameraManagerEventQueue.cs` | FIFO `ExternalEvent` queue used **only** by the pane. Deliberately separate from `ExternalEventManager`, whose single `_action` field would drop queued pane work |
+| `MCP/Core/CameraKeyPlanService.*.cs` | Key Plan generation, split across eight `partial` files by concern (Overview / Sheet / MarkerA / EyeRoom / LiveUpdate / Versions / ViewHygiene / core) |
+| `MCP/Resources/icon-32-{on,off}.png` | Ribbon toggle-button state icons, compiled as WPF `<Resource>` into `RevitMCP.g.resources`. Load them only through an explicit-assembly pack URI (`pack://application:,,,/RevitMCP;component/...`) — the assembly-less relative form needs `Application.ResourceAssembly`, which an add-in inside Revit.exe cannot rely on |
 | `MCP/RevitMCP.csproj` | Single multi-version build project |
 | `MCP/RevitMCP.addin` | Single version-agnostic add-in manifest |
 | `MCP-Server/src/index.ts` | MCP stdio server entry |
@@ -124,12 +131,14 @@ If pulling the 2026-07-17 cleanup commit fails with "local changes would be over
 | `MCP-Server/src/apps/register-apps.ts` | MCP Apps (`io.modelcontextprotocol/ui`) resource wiring: `listAppResources` / `readAppResource` / `withAppUi` |
 | `MCP-Server/src/apps/clash-viewer/` | The first MCP App: `app.ts` (ext-apps client) + `template.html`, bundled by `scripts/build-apps.mjs` into a self-contained `ui://clash-viewer/index.html` served for `detect_clashes` |
 | `MCP-Server/scripts/build-apps.mjs` | esbuild single-file bundler that produces `MCP-Server/build/apps/*/index.html` for each MCP App |
-| `bridge/python/skills/ezdxf_worker.py` | Optional Python subprocess (spawned by `DwgColumnExecutor`) that reads DXF/DWG text for column-number mapping (`dwg-column-import` mode C). Needs system Python + `ezdxf`; DWG additionally needs ODA File Converter. Deployed to `%APPDATA%\RevitMCP` by `install-addon.ps1`. |
+| `bridge/python/skills/ezdxf_worker.py` | Optional Python subprocess (spawned by `DwgColumnExecutor` and `DwgBeamExecutor` through `MCP/Core/PythonWorker.cs`: `REVITMCP_PYTHON` → `py -3` → `python`, first one that starts) that reads DXF/DWG text for column-number and beam-label mapping. Needs `ezdxf` in that interpreter; DWG additionally needs ODA File Converter. Both workers are looked up next to `RevitMCP.dll`, then in `bridge/python/skills` up to 6 parent folders, then `%APPDATA%\RevitMCP` — a `%ProgramData%` deploy must copy them next to the DLL. |
+| `bridge/python/skills/dwg_audit_worker.py` | Python subprocess spawned by `DwgAuditExecutor` for `audit_dwg_import` (`domain/dwg-import-audit.md`): independent ezdxf extractor + comparison, writes `issues.csv`. Interpreter: `REVITMCP_PYTHON` → `py -3` → `python`. Tests: `tests/python/test_dwg_audit_worker.py`, mutation probes `tests/python/mutate_dwg_audit.py`. |
 | `scripts/monstrare_mcp_server.py` | Optional second stdio MCP server exposing the Monstrare kanban (`tools/kanban/cards/*.json`). Independent of the Revit bridge; protocol `2024-11-05`, not covered by the dual-era posture below |
 | `.agents/AGENTS.md` | Monstrare entry point. Carries a governance-precedence banner stating `CLAUDE.md` wins on any conflict. **Not** the root `AGENTS.md`, which is a redirect to this file |
 | `scripts/verify-qaqc.ps1` | Repository QA/QC gate |
 | `docs/BIM_MCP/reference/mep-playbook.html` | Hub page for the MEP design playbook (`docs/mep-design-playbook-ch1..ch3` + the model guide). The chapters are teaching material derived from an Autodesk certification course model — **not a client project**; the page states that provenance up front. Method definition stays in `domain/mep-space-demand-matrix.md` |
-| `docs/BIM_MCP/reference/tools-index.html` | Generated index of every runtime tool (one card each, badge = `readOnlyHint`/`destructiveHint`). Regenerate from `registerRevitTools()`; `7-14` fails on hand-edits that drift |
+| `docs/BIM_MCP/reference/tools-index.html` | Generated index of every runtime tool (one card each, badge = `readOnlyHint`/`destructiveHint`). Regenerate with `python3 scripts/gen-tools-index.py`; `7-14` fails on hand-edits that drift |
+| `docs/BIM_MCP/reference/skills-index.html` | Generated index of every skill (one card + one quick-table row each). Regenerate with `python3 scripts/gen-skills-index.py`; its only curated input is `scripts/skills-index-map.json` (group A–G, Chinese description, trigger tags, Domain links). `7-18` fails on hand-edits that drift |
 | `docs/DOCUMENT_AUDIENCE_INVENTORY.md` | Canonical AI/human/shared document classification |
 | `.claude-plugin/marketplace.json` | Plugin marketplace manifest — packages shareable skills (currently `hj-pr-proposal`) as installable plugins for `/plugin marketplace add` → `/plugin install`. |
 
@@ -138,6 +147,8 @@ If pulling the 2026-07-17 cleanup commit fails with "local changes would be over
 - C# namespace: `RevitMCP`.
 - Revit model changes must run inside `Transaction` and be reversible.
 - Revit API work must go through `ExternalEventManager` when called from the WebSocket flow.
+- Revit API work initiated by the dockable pane goes through `CameraManagerEventQueue`, not `ExternalEventManager`. Do not merge the two: the pane can have several operations in flight, and `ExternalEventManager` holds one `_action` at a time.
+- Work triggered by `DocumentChanged` / `ViewActivated` must only set a dirty flag; do the actual reading and redrawing on the next `Idling`. Those two events fire while a document is still opening, and heavy WPF or `ExportImage` work there crashed Revit (`0xe0434352`) — see `docs/camera-manager/adr.zh-TW.md` D-008.
 - C# command payloads use the existing `RevitCommandRequest` / `RevitCommandResponse` shape.
 - MCP tool names use snake_case.
 - C# command cases use the existing switch/dispatcher pattern unless the surrounding module already defines a better local pattern.
@@ -279,6 +290,7 @@ Read the matching file before applying a workflow or calculation.
 | dependent view, crop, grid crop, view split | `domain/dependent-view-crop-workflow.md` |
 | dwg, cad, 柱匯入, 圖層建柱, 批次建柱, column from dwg, 柱號對應, 柱名稱對應, textLayerName | `domain/dwg-column-import.md` |
 | dwg, cad, 樑翻模, 圖層建樑, 批次建樑, beam from dwg, 大樑, 次樑, 地樑, create_beams_from_dwg | `domain/dwg-beam-import.md` |
+| dwg, cad, 翻模稽核, 翻模檢查, 差異測試, audit_dwg_import, issues.csv, verdict | `domain/dwg-import-audit.md` |
 | beam penetration, sleeve, 穿梁套管, 套管檢核, RC 梁開孔, 開孔, 穿梁 | `domain/beam-penetration-base.md` |
 | RC beam penetration, RC 梁穿孔, 圓孔, 禁開區, H/3, 相鄰套管淨距 | `domain/beam-penetration-rc.md` |
 | SC beam penetration, 鋼梁穿孔, 腹板開孔, web opening | `domain/beam-penetration-sc.md` |
@@ -342,12 +354,31 @@ Read the matching file before applying a workflow or calculation.
 | green material parameter, 綠建材參數, GreenMaterial_ 共享參數, 綠建材標註, 六槽位, Mat1, layerComposition, materialSlotAssignment | `domain/GM_parameter-schema.md` |
 | green material search, 綠建材關鍵字, 關鍵字檢索, 同義擴充, DATA Engine, GBM 證號查詢 | `domain/GM_keyword-search.md` |
 | RFA family injection, 門窗綠建材, 獨立元件, RFA 導入, loadable family, 防音門窗, Low-E玻璃, 遮陽係數, 隔音Rw | `domain/GM_rfa-family-injection.md` |
+| family authoring, RFA 族群編輯器, rfa_ tools, family document, reference plane, reference line, extrusion, sweep, blend | `domain/rfa-family-authoring.md` |
 | opening candidate, 開孔候選, opening scan, 開孔預掃, scan_opening_candidates, 套管前置檢核, clearanceMm | `domain/mep-opening-candidate-scan.md` |
 | cad 圖塊放置, block 轉族群, 灑水頭建模, 閥件建模, point placement from CAD block, INSERT to FamilyInstance, get_dwg_block_instances, preview_family_instances_from_dwg_blocks, create_family_instances_from_dwg_blocks | `domain/cad-block-point-placement.md` |
 | space centroid, 空間中心點, 代表點, centroid, 批次放置, 逐室放置, 風口放置, air terminal, place_family_instances, get_space_centroid, IsPointInSpace | `domain/space-centroid-placement.md` |
 | 機電教戰手冊, MEP playbook, 教戰手冊, 五種量, 量從哪裡來, 決定的量, 教學假設, 放風口, 系統流量 vs 端點需求, 旗標誠實但問錯問題 | `domain/mep-space-demand-matrix.md`（方法） + `docs/BIM_MCP/reference/mep-playbook.html`（教學導覽） |
 | family authoring, 族群建模, RFA 建模, 參數化族群, 族群編輯器, reference line sweep, 參考線掃掠, Rhino 轉族群, rfa_create_extrusion, rfa_create_sweep, rfa_import_cad, SAT 匯入族群, import CAD into family | `domain/rfa-family-authoring.md` |
 | pyRevit, UI API, 按鈕觸發, 觸發按鈕, PostableCommandId, PostCommand, Reload, ribbon 按鈕, 外掛 UI 命令 | `domain/tool-capability-boundary.md` |
+| view template comparison, 視圖樣板比對, 樣板差異, 僅顯示差異, 樣板稽核, QC audit | `domain/view-template-comparison.md` |
+| archicad adapter, 轉譯邊界, archicad backend, 能力降級 | `domain/archicad-adapter-boundary.md` |
+| archicad 名詞對照, terminology map, GUID, Story, Zone, Layout, Tapir | `domain/archicad-terminology-map.md` |
+| archicad 可攜性, portability matrix, A/B/C 分級, Wave 驗證狀態 | `domain/archicad-portability-matrix.md` |
+| archicad 結構 dwg, archicad 逐層校準, archicad 版次比對, Property 標記 | `domain/archicad-structural-dwg-sync.md` |
+| 批次注入共用參數, 門窗共參, shared parameter injection, FamilyManager.AddParameter, CategoryBinding, 模型檢查器 | `domain/revit-batch-family-shared-param-injection-spec.md` |
+| 材料影像, 貼圖遺失, 重連貼圖, relink material images, Appearance Asset, unifiedbitmap | `domain/material-image-relinking.md` |
+| 步行距離, 避難步行距離, 逃生距離, 第93條, walking egress, audit_room_egress, generate_egress_sheet_note | `domain/walking-egress-review.md` |
+| 自動排版, 自動出圖, 圖紙排版, 視埠自動放置, 裝箱, bin packing, set_layout_boundary, auto_layout_sheets | `domain/auto-sheet-layout.md` |
+| 視圖樣板, 篩選器, filter override, 圖形覆寫, 樣板一致化, get_template_filter_overrides, copy_template_filter_overrides | `domain/view-template-filter-override-sync.md` |
+| 送照面積計算式, 樓板面積算式, 面積計算式, floor area formula, create_floor_area_formula | `domain/permit-floor-area-formula.md` |
+| 順序編號, 編號插入, 圖面編號, 跳4, sequence numbering, create_sequence_numbers | `domain/sequence-numbering.md` |
+| 停車格重新編號, renumber_parking_spaces | `domain/parking-auto-numbering.md` |
+| 梁下淨高, 樑下淨高, 淨高檢討, 天花內管線空間, clear height, check_beam_clear_height | `domain/beam-clear-height-check.md` |
+| 管線間距, 管線淨距, 管線預留, 維修空間, 保溫間距, MEP spacing, check_mep_spacing | `domain/mep-spacing-clearance-check.md` |
+| Regenerate, SubTransaction, 0xc0000005, Revit 2027 崩潰, 剖面 Key Plan, SetElementOverrides, GRep, 交易內 Regenerate | `domain/revit-regenerate-in-subtransaction.md` |
+| DWG 建牆, CAD 雙線牆, 牆中心線, 女兒牆翻模, includeGeometry, centerlines, rawLines, 從圖面建牆 | `domain/dwg-double-line-wall-extraction.md` |
+| 樓梯剖面標註, 樓梯尺寸標註, 踏板編號, 梯跑, 連結模型樓梯, get_view_dimension_references, get_linked_stairs, get_element_faces_in_view, create_dimensions_from_references, create_stair_tread_numbers | `domain/stair-annotation-replication.md` |
 
 Meta and governance domain files:
 
@@ -367,7 +398,7 @@ Meta and governance domain files:
 
 ## Skills
 
-The canonical skill catalog is the .claude/skills/ directory itself (64 skills; count table above is the gate).
+The canonical skill catalog is the .claude/skills/ directory itself (73 skills; count table above is the gate).
 
 Use the smallest relevant skill set. If a skill and a domain file conflict on the method, the domain file wins.
 
@@ -377,7 +408,7 @@ Use the smallest relevant skill set. If a skill and a domain file conflict on th
 
 - **It is opt-in, not the project default.** Nothing requires you to follow it unless explicitly asked.
 - **`CLAUDE.md` wins on any conflict.** `.agents/AGENTS.md` carries this precedence banner explicitly.
-- **`ai/skills/*.md` are not Claude Code skills.** They do not live in `.claude/skills/`, are not counted in the 61, and are not bound by `domain/skill-authoring-standard.md`.
+- **`ai/skills/*.md` are not Claude Code skills.** They do not live in `.claude/skills/`, are not counted in the 62, and are not bound by `domain/skill-authoring-standard.md`.
 - An audit against this file's AI Guard Rails, Deployment Rules, and Logging Protocol found no contradicting rule — only unstated precedence, now stated.
 
 ## Skill Packaging & Upstream Watch
@@ -448,13 +479,17 @@ QA/QC must cover:
 - mojibake risk in AI-only and human-facing canonical docs
 - markdown count-table claims (`| Runtime MCP tools | N |` style) in CLAUDE.md, README, README.zh-TW, and the audience inventory
 - claim-site scan scope (Phase 7 checks `7-1`/`7-2`/`7-3`): `$scanPaths` walks `docs\BIM_MCP\**\*.html` recursively. Exclusions live in `$skipPatterns` and nowhere else — never narrow coverage by editing a glob, because a file that is never read produces the same green report as a file that passes
-- three-layer enumeration parity (Phase 7 checks `7-9`/`7-10`/`7-14`): every Domain file, every Skill, and every runtime tool must have exactly one card on its BIM_MCP index page, checked in both directions. `7-1`/`7-2`/`7-3` only verify that the stated *numbers* are right — a correct count is fully compatible with zero items being documented, which is how the Tool layer stayed unlisted while every count claim passed. `7-14` additionally checks that `tools-index.html`'s own derived tallies (badge counts, per-category counts) agree with the cards it actually contains; that page is generated from `registerRevitTools()`, so regenerate it rather than hand-editing
+- three-layer enumeration parity (Phase 7 checks `7-9`/`7-10`/`7-14`): every Domain file, every Skill, and every runtime tool must have exactly one card on its BIM_MCP index page, checked in both directions. `7-1`/`7-2`/`7-3` only verify that the stated *numbers* are right — a correct count is fully compatible with zero items being documented, which is how the Tool layer stayed unlisted while every count claim passed. `7-14` additionally checks that `tools-index.html`'s own derived tallies (badge counts, per-category counts) agree with the cards it actually contains, **and that every card's `tool-desc` text equals that tool's runtime `description`** — compared after HTML-unescaping and whitespace collapse, with raw markup inside a card rejected outright rather than stripped, and a mismatch reported as the first divergence offset plus a window from both strings so a tail edit in a 4000-character description stays locatable. A *present* card is exactly as compatible with a *wrong* card as a correct count is with zero cards: the description comparison's first run found **45** stale cards sitting behind a green `7-14`, including three the same session had just caused. That page is generated by `scripts/gen-tools-index.py` from `registerRevitTools()` (build `MCP-Server` first) — regenerate, never hand-edit; the generator did not exist until 2026-10-23, which is why the prose drifted. Its only curated input is the module → category map, and it refuses to render when a registered tool's module is unclassified or a listed module has no tools. `--check` exits 1 when the page differs from what the registry would produce. And because an unreadable registry is not a clean one, `7-14` SKIPs only when `MCP-Server/build/tools/index.js` is absent and FAILs when it exists but cannot be evaluated (same posture as `9-1`/`9-3`)
 - claim-pattern liveness (Phase 7 check `7-13`): every pattern in `$claimSites` must still match at least one live site. A pattern that matches nothing reports PASS exactly like one that matches N correct sites, so reworded pages silently lose their guard. When a claim site legitimately disappears, mark that entry `Dormant = $true` — an explicit, reviewable decision rather than a silent zero
 - hardcoded user account name scan (Phase 3 check `3-4`): scans every tracked text file (not just client config templates) for a literal account name in a `Users\`/`Users/` path; acceptable placeholder forms are enumerated in `$allowedUsers` (e.g. `<YOUR_USERNAME>`, `<YOUR_PROJECT_PATH>`, `<CONTRIBUTOR_USERNAME>`, `<OTHER_MACHINE_USER>`); any exclusion in `$pathScanSkip` must be listed by exact file path, never by prefix — a self-check FAILs if the hit count drifts from the list length; if `git ls-files` returns an empty scan universe (not a git repo, or run outside one), the check SKIPs rather than reporting a false PASS on zero files scanned
 - registered-tool ↔ dispatcher reconciliation (Phase 7 check `7-15`): every tool `registerRevitTools()` declares must resolve to a `case "..."` label somewhere in `MCP/Core/CommandExecutor.cs` or a globbed `MCP/Core/Commands/*.cs` (never a hand-typed file list), after the rename map in `MCP-Server/src/tools/revit-tools.ts` is applied and comments are stripped from the C# source. Forward direction only — case labels also serve internal non-tool switches (filter operators, etc.), so a reverse check would be pure noise. An orphan (declared but unimplemented) is a FAIL; `$knownUnimplemented` is a named, reasoned quarantine list that still WARNs on every run rather than silently filtering the tool out, and FAILs if a quarantined name gains a dispatcher case without being removed from the list (drift self-check). This exists because "TS registers a tool, C# has no case for it" reaches callers as `NotImplementedException` while staying invisible to QA/QC — it has recurred more than once
+- kanban-card index parity (Phase 7 check `7-16`): `docs/BIM_MCP/reference/kanban-index.html` is generated by `scripts/gen-kanban-index.py` from `tools/kanban/cards/*.json` — regenerate, never hand-edit. The check requires exactly one row per card in both directions, every GitHub blob link resolving on disk, the "cards are historical records, not current method" statement, and a superseded marker on every card listed in the generator's `SUPERSEDED` dict (parsed from the generator, never restated in the gate)
 - snapshot banner (`data-snapshot="YYYY-MM-DD"`) on date-prefixed `docs/MMDD-*.html`
+- event-page snapshot banner (Phase 7 check `7-8`, two extra lines): every `docs/BIM_MCP/YYYY-MM/*.html` (folder month `01`–`12`) must carry the canonical banner `<div data-snapshot="YYYY-MM-DD" …>…活動快照 snapshot…` immediately after its single `<body>`, with the banner month equal to the folder month; meta-refresh redirect stubs with no real content are exempt from the banner but stay count-scanned. A page that passes this guard is dropped from the `7-1`/`7-2`/`7-3` claim scan (its numbers are frozen at the event date); the token `data-snapshot` anywhere else in a living `docs/BIM_MCP` page is a FAIL ("banner outside snapshot locations"), so a living page can never buy itself out of the count scan. All matching is linear-time (comments/script/style/template/textarea stripped first, `[^<>]` classes, `\G`-anchored banner match) — a 2 MB hostile page adds well under a second. Known accepted limits are documented in the script comments
 - MCP Registry publish consistency (`server.json` ↔ `MCP-Server/package.json` ↔ schema; 3-place version parity) — Phase 7 check `7-11`, see below
-- MCP 2026 compliance (Phase 9): 9-1 every tool declares a non-empty `title` and boolean `readOnlyHint`, with `destructiveHint=true` confined to the allow-list (`delete_element`, `dedup_detail_elements_in_view`, `curate_mep_sizes`, `rfa_delete_parameter`, `rfa_delete_elements`, `copy_room_ceilings_with_lighting`); 9-2 every MCP Apps `ui://` resource resolves with the correct MIME (`text/html;profile=mcp-app`) and is self-contained (no external `src`/`href`/`url()` references)
+- meetup signup freshness (Phase 7 check `7-17`): `docs/BIM_MCP/shared.js` holds one `var MEETUP_SIGNUP = { url: "…", eventDate: "YYYY-MM-DD" }` line (plain quoted strings) plus a `window.__meetupSignupEffective()` getter. The check runs shared.js under node (stdin-fed, `vm` with 1000/500 ms timeouts, process killed after 5 s, fail closed if node is missing or anything throws), judges the *effective* config, and FAILs when a non-empty url is not `https://`, the date is missing/invalid, or `eventDate` is before today (Asia/Taipei) — so a stale signup link turns QA red the day after the meetup until the maintainer sets the next link+date or clears `url`. It also FAILs on a second definition, a string decoy, a literal that does not match the effective value, and any static `href` on a `[data-meetup-link]` element in a living `docs/BIM_MCP` page (linear quote-aware scan, 512 KB / 20000-tag guards). `-QaToday YYYY-MM-DD` overrides "today" for negative tests. The runtime disables the buttons by the same date rule, so visitors never get a stale open link; vm-detection/stateful getters/deferred mutations are deliberately hostile and out of scope
+- skills-index generation parity (Phase 7 check `7-18`): `docs/BIM_MCP/reference/skills-index.html` must equal what `scripts/gen-skills-index.py` renders from `.claude/skills/*/SKILL.md` + `scripts/skills-index-map.json` (`--check`, byte-for-byte). The generator refuses to render when a skill directory has no map entry or a map entry has no `SKILL.md`, when a Domain link has no matching id in `domain-index.html`, or when a group is empty. SKIP only when no Python is found (reuses 7-11's `$pyCmd`); FAIL when the generator or map is missing. It is the live skills-page guard on macOS, where `7-10` cannot read the page (backslash path) and its reverse regex cannot see the `GM_*` cards
+- MCP 2026 compliance (Phase 9): 9-1 every tool declares a non-empty `title` and boolean `readOnlyHint`, with `destructiveHint=true` confined to the allow-list (`delete_element`, `dedup_detail_elements_in_view`, `curate_mep_sizes`, `import_excel_to_drafting_views`, `audit_room_egress`, `generate_egress_sheet_note`); 9-2 every MCP Apps `ui://` resource resolves with the correct MIME (`text/html;profile=mcp-app`) and is self-contained (no external `src`/`href`/`url()` references); 9-3 **readOnlyHint honesty** — a tool declaring `readOnlyHint: true` must not have a dispatcher handler that commits a transaction or deletes elements. This exists because `annotations.ts` derives the hint from the tool-name *prefix* and never reads the C#, while 9-1 only checks that the hint is a *boolean* — so declaring `readOnlyHint: true` was the easiest way to pass every gate in the file, and seven tools did exactly that (issue #137). The check cannot be satisfied by a declaration, because the declaration is its **input**: `readOnlyHint: true` is what puts a tool into the scanned set, and the evidence is the C# the dispatcher reaches. It reuses 7-15's tool↔handler mapping rather than keeping a second copy. Exemptions are named, carry a written reason, WARN on every run, and FAIL the moment their machine-checked `Condition` stops holding (currently two rollback-only curtain-wall probes)
 - deployment integrity (Phase 5, only when `-SkipDeploy` is omitted): 5-3 the deployed DLL set must cover the corresponding `MCP/bin/<config>/*.dll` build output — missing any file is a FAIL that names it; 5-4 the deployed `RevitMCP.dll` SHA256 must match that build output (WARN on mismatch — usually just not rebuilt); 5-5 cross-version consistency, WARN listing versions left behind; 5-6 WARN on a root-level `Addins\<year>\RevitMCP.dll` (pre-#91 layout residue — the manifest loads the subfolder copy)
 
 Phase 5 design constraints — do not regress these:
@@ -510,7 +545,40 @@ Rules:
 5. Domain files may use bilingual headings and terminology when useful.
 6. Any new domain file must include frontmatter consistent with `domain/frontmatter-standard.md`.
 7. Any new AI instruction file must declare whether it is canonical, redirect, command, skill, or local-only.
-8. Date-prefixed `docs/MMDD-*.html` files are immutable event snapshots: they must carry a `data-snapshot="YYYY-MM-DD"` banner, their numbers are never re-synced, and QA/QC count checks intentionally skip them.
+8. Date-prefixed `docs/MMDD-*.html` files and event pages `docs/BIM_MCP/YYYY-MM/*.html` are immutable event snapshots: they must carry a `data-snapshot="YYYY-MM-DD"` banner (event pages: the canonical banner right after `<body>`, month matching the folder), their numbers are never re-synced, and QA/QC count checks intentionally skip them. Never write the token `data-snapshot` on a living page.
+
+## One-Time Mail Whitelist Check (Code for Taiwan notices)
+
+Meetup and newsletter notices are sent from `codefortaiwan.com@gmail.com`.
+Gmail frequently files them as spam, so teachers miss the location and Zoom
+links. Handle this once per machine, during or right after deployment:
+
+1. Check for the marker file `%USERPROFILE%\.bim-mcp\mail-whitelist.json`
+   on Windows, or `~/.bim-mcp/mail-whitelist.json` on macOS/Linux. It lives
+   outside the repo on purpose, so re-cloning or updating the repo does not
+   reset it.
+2. If the marker exists, skip this section silently. Never ask again,
+   whether the recorded status is `done` or `declined`.
+3. If the marker does not exist, ask the user once, in their language:
+   whether they want help whitelisting `codefortaiwan.com@gmail.com` so
+   meetup notices are not filed as spam. Explain the steps in this order
+   (a first-time teacher may never have received our mail, so do not start
+   with the spam folder):
+   - Add `codefortaiwan.com@gmail.com` to Google Contacts
+     (https://contacts.google.com, name it 數為CFT).
+   - On desktop, create a Gmail filter: from `codefortaiwan.com@gmail.com`
+     -> "Never send it to Spam",
+     at https://mail.google.com/mail/u/0/#settings/filters .
+   - Only if they previously received our mail and find it in the Gmail
+     spam folder: open it and tap "Report not spam".
+4. Never change the user's mail settings yourself and never ask for their
+   password. Guide them; they click. Opening the Gmail settings page for
+   them is fine.
+5. After they answer, write the marker file (create the `.bim-mcp` folder
+   if needed) with `status` (`done` or `declined`), `email`
+   (`codefortaiwan.com@gmail.com`), and `date` (YYYY-MM-DD). Either way,
+   do not ask again on later sessions. Only revisit if the user brings it
+   up or deletes the marker file.
 
 ## Final Pre-Response Checklist
 

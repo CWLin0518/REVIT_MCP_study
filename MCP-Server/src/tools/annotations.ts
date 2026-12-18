@@ -27,6 +27,8 @@ export const READONLY_PREFIXES: string[] = [
     "scan_",
     "debug_",
     "zoom_",
+    // pick_points / pick_elements：只等使用者點選並回傳座標或元件資訊，不開 Transaction、不改選取集
+    "pick_",
 ];
 
 /** 寫入類工具的名稱前綴（readOnlyHint=false, destructiveHint=false） */
@@ -81,6 +83,11 @@ export const DESTRUCTIVE_NAMES: Set<string> = new Set([
     // existingPolicy='replace' 會刪除目標房間內完全包含的天花板與其上所請求類別的燈具後再複製。預設 skip、
     // 預設 dryRun，刪除範圍逐一檢查連帶元素且不安全即拒絕，但刪除本身仍應對 host 誠實標示。
     "copy_room_ceilings_with_lighting",
+    // 名稱讀起來像檢核／產生說明，但 handler 會提交 Transaction 並刪除不一定由它們自己建立的元素：
+    // audit_room_egress 刪除既有 PathOfTravel、附近的 Dimension／詳圖線並重建明細表；
+    // generate_egress_sheet_note 刪除圖紙上含特定關鍵字的既有 TextNote。
+    "audit_room_egress",
+    "generate_egress_sheet_note",
 ]);
 
 type ClassificationHints = Pick<ToolAnnotations, "readOnlyHint" | "destructiveHint"> & {
@@ -90,7 +97,11 @@ type ClassificationHints = Pick<ToolAnnotations, "readOnlyHint" | "destructiveHi
 
 /**
  * 精確工具名稱覆寫表：前綴規則無法正確反映實際行為的例外
- *   - export_*, import_excel_to_drafting_views：會讀取模型，但寫入的是外部檔案，非 Revit 模型本身 → readOnlyHint=true
+ *   - export_*：會讀取模型，但寫入的是外部檔案，非 Revit 模型本身 → readOnlyHint=true
+ *   - import_excel_to_drafting_views：方向相反，不是 export。它讀的是外部 Excel，寫的是 Revit 模型
+ *     （`overwrite ?? true`，同名 Drafting View 會先 `doc.Delete` 再重建；
+ *     MCP/Core/Commands/CommandExecutor.Legend.cs）。曾被歸類為「寫外部檔」而標成唯讀，那是把
+ *     export 的理由套在 import 上 → 現為 readOnlyHint=false + destructiveHint=true（issue #137）。
  *   - select_element, set_active_view, override_element_graphics, clear_element_override,
  *     colorize_clashes, set_category_visibility, hide_elements, unhide_elements：
  *     只異動環境／視圖狀態（選取、作用視圖、圖形覆寫、可見性），不異動 Revit 模型本身
@@ -104,7 +115,34 @@ export const OVERRIDE: Record<string, ClassificationHints> = {
     export_smoke_review_excel: { readOnlyHint: true, destructiveHint: false },
     // 暫時視圖與裁剪都在 TransactionGroup 內並一律 RollBack；只寫出外部 PNG。
     export_view_image: { readOnlyHint: true, destructiveHint: false },
-    import_excel_to_drafting_views: { readOnlyHint: true, destructiveHint: false },
+    // 讀外部 Excel、寫 Revit 模型：同名 Drafting View 預設先刪後建（overwrite 預設 true）→ 破壞性寫入
+    import_excel_to_drafting_views: { readOnlyHint: false, destructiveHint: true },
+    // 讀模型、寫系統暫存圖檔（預設用完即刪），不異動 Revit 模型 → 同 export_* 歸類為唯讀
+    capture_view_image: { readOnlyHint: true, destructiveHint: false },
+    // 讀模型與原始 CAD 檔、寫外部 issues.csv／input.json，沒有 Transaction → 同 export_* 歸類為唯讀。
+    // audit_ 不是唯讀前綴，不覆寫的話會落到預設的寫入型
+    audit_dwg_import: { readOnlyHint: true, destructiveHint: false },
+    // 讀連結 CAD 的原始檔、寫外部尺寸表 CSV，沒有 Transaction → 同其他 export_* 歸類為唯讀
+    export_dwg_size_table: { readOnlyHint: true, destructiveHint: false },
+
+    // ── issue #137：前綴規則（analyze_ / check_ / get_）判為唯讀，但這些工具的 C# handler
+    //    在「預設參數」下就會開 Transaction 並 Commit。前綴本身仍由其他約 80 支工具倚賴，
+    //    因此逐支覆寫而不動 READONLY_PREFIXES。QA/QC 9-3 會以 C# handler 反查驗證這些宣稱。
+    //    附帶一致性說明：下面 override_element_graphics / clear_element_override /
+    //    colorize_clashes / hide_elements 之所以是 readOnlyHint=false，就是因為它們做的事
+    //    （圖形覆寫、可見性）正是這三支 check_* 預設會做的事。修正後兩組宣稱才一致。
+    // 預設 paramName 未指定時不再寫入；但明確給 paramName 時會回寫樓板參數 → 仍是寫入型工具
+    analyze_floor_slopes: { readOnlyHint: false, destructiveHint: false },
+    // colorizeViolations 預設 true：會覆寫牆的圖形（MCP/Core/CommandExecutor.cs）
+    check_exterior_wall_openings: { readOnlyHint: false, destructiveHint: false },
+    // colorize 預設 true：會複製視圖並上色（MCP/Core/Commands/CommandExecutor.SmokeExhaust.cs）
+    check_smoke_exhaust_windows: { readOnlyHint: false, destructiveHint: false },
+    // colorize 預設 true：同上，樓層有效開口版本
+    check_floor_effective_openings: { readOnlyHint: false, destructiveHint: false },
+    // 預設會清除舊標記（doc.Delete）並建立 FilledRegion 標示不足淨高處
+    check_stair_headroom: { readOnlyHint: false, destructiveHint: false },
+    // includeFinishLayers 預設 false，但只要帶入任一 default*Finish 就會寫入房間粉刷參數並建明細表
+    get_room_surface_areas: { readOnlyHint: false, destructiveHint: false },
 
     select_element: { readOnlyHint: false, destructiveHint: false },
     set_active_view: { readOnlyHint: false, destructiveHint: false },
@@ -114,6 +152,9 @@ export const OVERRIDE: Record<string, ClassificationHints> = {
     set_category_visibility: { readOnlyHint: false, destructiveHint: false },
     hide_elements: { readOnlyHint: false, destructiveHint: false },
     unhide_elements: { readOnlyHint: false, destructiveHint: false },
+    // 只改視圖屬性（視圖範圍、連結在該視圖的顯示方式），不異動模型幾何
+    set_view_range: { readOnlyHint: false, destructiveHint: false },
+    set_link_display_settings: { readOnlyHint: false, destructiveHint: false },
 
     diagnose_curtain_wall_elevation_dimensions: { readOnlyHint: false, destructiveHint: false },
 
@@ -127,6 +168,10 @@ export const OVERRIDE: Record<string, ClassificationHints> = {
     rfa_get_document_info: { readOnlyHint: true, destructiveHint: false },
     // 同上：rfa_ 前綴蓋掉了 list_ 動詞；它只列出尺寸與對齊約束，不開交易。
     rfa_list_constraints: { readOnlyHint: true, destructiveHint: false },
+    // 檢討 / 影像工具會建立「AI檢討_*」3D 視圖，並可選擇放置標記或上色 → 屬寫入型（非破壞性）
+    check_beam_clear_height: { readOnlyHint: false, destructiveHint: false },
+    check_mep_spacing: { readOnlyHint: false, destructiveHint: false },
+    export_model_review_image: { readOnlyHint: false, destructiveHint: false },
 };
 
 /**

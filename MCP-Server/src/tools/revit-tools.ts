@@ -20,6 +20,30 @@ export function registerRevitTools(): Tool[] {
 }
 
 /**
+ * 依命令名稱決定 Node 端等待 Revit 回應的逾時（毫秒）。
+ */
+export function commandTimeoutMs(commandName: string): number {
+    // 跨文件命令需要較長 timeout（開啟 .rvt/.rfa 檔案較費時）
+    if (["set_wall_location_lines", "copy_elements_to_levels", "batch_annotate_sections"].includes(commandName)) return 600000;
+    const CROSS_DOC_COMMANDS = new Set(["rfa_new_family", "rfa_open_family", "rfa_load_into_project", "rfa_place_nested_family", "load_family_from_path", "read_source_file_sheets", "copy_sheets_from_file", "sync_sheet_parameters_from_source", "inject_green_material_into_family"]);
+
+    // 開檔、存檔、重載連結、匯出影像都可能遠超過 30 秒（大模型存檔、地形連結重載尤其明顯）。
+    // 逾時斷在中途會讓使用者以為失敗，實際上 Revit 還在跑 —— 所以一律給長 timeout。
+    const SLOW_COMMANDS = new Set(["open_document", "save_document", "reload_links", "capture_view_image", "run_camera_keyplan", "list_cameras", "run_camera_overview", "create_camera_sheet", "batch_replace_text", "renumber_opening_type_marks"]);
+
+    // 全模型檢討（含連結模型逐點射線 / 逐段實體過濾）與影像輸出在大型專案可能超過 120 秒；
+    // 逾時後 Revit 仍會繼續跑，重跑會重複放標記，所以給 300 秒。
+    const LONG_RUNNING_COMMANDS = new Set(["check_beam_clear_height", "check_mep_spacing", "export_model_review_image", "export_view_image", "batch_modify_elements", "create_wall_outline_area", "adjust_wall_tops_to_structure", "create_beams_between_columns", "create_floors_from_beams", "audit_room_egress"]);
+
+    // 互動點選：停在 Revit 等使用者切視窗、點選，時間由人決定，給 300 秒（pick-tools.ts）。
+    const INTERACTIVE_COMMANDS = new Set(["pick_points", "pick_elements"]);
+
+    if (LONG_RUNNING_COMMANDS.has(commandName) || INTERACTIVE_COMMANDS.has(commandName)) return 300000;
+    if (CROSS_DOC_COMMANDS.has(commandName) || SLOW_COMMANDS.has(commandName)) return 120000;
+    return 30000;
+}
+
+/**
  * 執行 Revit 工具
  */
 export async function executeRevitTool(
@@ -31,17 +55,7 @@ export async function executeRevitTool(
     // 如果是 query_elements_with_filter，映射到 C# 的 query_elements
     const commandName = toolName === "query_elements_with_filter" ? "query_elements" : toolName;
 
-    // 跨文件命令需要較長 timeout（開啟 .rvt/.rfa 檔案較費時）
-    const CROSS_DOC_COMMANDS = new Set(["read_source_file_sheets", "copy_sheets_from_file", "sync_sheet_parameters_from_source", "inject_green_material_into_family", "rfa_new_family", "rfa_open_family", "rfa_load_into_project", "rfa_place_nested_family", "load_family_from_path"]);
-    // 大批次單一交易：逾時後 Revit 仍在執行且結果會遺失，需給足時間
-    const LONG_TRANSACTION_COMMANDS = new Set(["set_wall_location_lines", "copy_elements_to_levels", "batch_annotate_sections"]);
-    // 影像匯出：大視圖或高解析度時 ExportImage 可能超過 30 秒
-    const IMAGE_EXPORT_COMMANDS = new Set(["export_view_image"]);
-    // export_view_image may export twice (the second time up to 15000 px wide) when annotations widen the image.
-    const timeoutMs = LONG_TRANSACTION_COMMANDS.has(commandName)
-        ? 600000
-        : IMAGE_EXPORT_COMMANDS.has(commandName) ? 300000
-        : CROSS_DOC_COMMANDS.has(commandName) ? 120000 : 30000;
+    const timeoutMs = commandTimeoutMs(commandName);
 
     // 發送命令到 Revit
     const response = await client.sendCommand(commandName, args, timeoutMs);

@@ -2,12 +2,13 @@
 name: dwg-beam-import
 description: "從 CAD/DWG 圖紙自動翻模 Revit 結構樑的 SOP。包含單向/雙向大樑與次樑的處理，以及兩種建置模式：快速模式 (指定統一尺寸) 與 名稱對應模式 (依圖面文字對應)。也記錄了 Y/Z 軸對正與偏移值的關鍵防呆處理。"
 metadata:
-  version: "1.1"
-  updated: "2026-06-25"
+  version: "1.3"
+  updated: "2026-12-09"
   references: []
   related:
     - dwg-column-import.md
     - tool-capability-boundary.md
+    - dwg-import-audit.md
   referenced_by:
     - dwg-beam-import
   tags: [DWG, DXF, CAD, ImportInstance, 結構樑, 樑翻模, 名稱對應, 快速模式, create_beams_from_dwg, Revit]
@@ -47,7 +48,7 @@ metadata:
 ### ⛔ 強制斷點：每步取得使用者同意，不一口氣跑完。
 
 **步驟 1 — 掃描圖層 ⛔ 斷點**
-呼叫 `get_dwg_beam_layers`，回報視圖名稱、CAD 數量、推薦樑圖層，並依序詢問：
+呼叫 `get_dwg_beam_layers`，回報視圖名稱、CAD 數量、推薦樑圖層（`layerDetails` 每層附 `lineCount`，與 `preview_dwg_beams` 的 `rawLineCount` 同一收集規則，可用來判斷哪一層才有線），並依序詢問：
 1. 這次先處理哪個批次？（大樑 / 次樑 / 地樑）
 2. 翻模模式：
    - **模式 A（快速）**：指定統一型別，全部套用，不需要文字圖層
@@ -117,6 +118,14 @@ if (zOffsetParam != null) zOffsetParam.Set(0.0); // 強制歸零
 優點：避免轉角處標籤被正交樑誤搶、提升非正交配對精準度、兩波邏輯解耦。
 `IsUsed` 狀態由 C# 維護（HashSet），Python worker 無狀態不動。
 
+### 3.3.1 已知限制（2026-11-03，`audit_dwg_import` 實機冒煙）
+建完樑後可以用 `audit_dwg_import` 回頭比對，詳見 `dwg-import-audit.md` 第 7 節。和樑有關的：
+- **（已修，2026-11-03）名稱對應模式讀標籤時直接呼叫 `python`**：PATH 上的 `python` 沒裝 ezdxf 時，worker 報錯被當成「此 CAD 無此圖層」略過，最後回報 `labelReadStatus=no_worker`（「找不到 ezdxf_worker.py」），一根都不建。現在走 `MCP/Core/PythonWorker.cs`（`REVITMCP_PYTHON` → `py -3` → `python`），worker 報錯會照實回傳 `error`，讀到 0 筆回 `ok`。實圖驗證讀到 94 筆大梁標籤。
+- **名稱模式需要型別先存在**：標籤讀到了，但專案內沒有以該樑號開頭的型別（例如空白樣板沒有 `GX4-5_…`）時，每根都會 failed。先載入或建立型別，或改用快速模式。
+- **一側畫成兩段共線時**，只會建出其中一段的長度。
+- **每條線只配對一次**：T 字接頭斷開的另一段、共用中線的第二根樑都會漏建。
+- **連結旋轉時**，折線樑的兩個端蓋會被誤認成一根短樑。
+
 ### 3.4 DWG 與 ODA File Converter
 因為 Python 的 `ezdxf` 原生只支援 DXF 格式，若圖紙為 DWG 格式，底層工具 (`ezdxf_worker.py`) 會自動呼叫 `ODAFileConverter.exe` 進行背景轉檔再讀取文字。因此不論 DWG 或 DWF/DXF，只要安裝了 ODA 即可無縫支援「名稱對應模式」。
 
@@ -152,3 +161,21 @@ else if (beamRole == "次樑" || beamRole == "次梁" || beamRole == "小梁" ||
 結果是：每次修改程式碼後執行部署腳本，Revit 載入的永遠是子資料夾裡的舊版 DLL，修改完全沒有生效。
 
 **修正後（2026-07-09）**：腳本現在正確複製到 `Addins\2024\RevitMCP\RevitMCP.dll`。
+
+### 3.6 `preview_dwg_beams` 的 `includeGeometry` 選項（提案：@sx89514（issue #150））
+> 實測（2026-12-09，Revit 2025，程式產生的測試 DXF）：間距 150／200／400／2200 mm 的雙線被辨識、80／2600 mm 被拒絕；由中心線建出的牆與中心線偏差 0 mm。
+
+`preview_dwg_beams` 預設只回傳數量與前 5 筆 `sampleBeams`，不含座標。加上選填參數 `includeGeometry: true` 後，另外回傳：
+
+| 欄位 | 內容 | 單位／座標系 |
+|---|---|---|
+| `centerlines` | 全部辨識出的中心線 `{ sx, sy, ex, ey, width_mm }` | 公釐，Revit 內部座標（已套用 CAD 連結／匯入的放置變換，未套用共用座標；與 `create_wall` 的 `startX/startY/endX/endY` 同一座標系；呼叫端自行對應欄位名稱） |
+| `rawLineCount` | 該圖層原始線段總數 | 個 |
+| `rawLines` | 原始線段 `[x1, y1, x2, y2]` | 公釐，同上 |
+| `rawLinesTruncated` | `rawLines` 是否被截斷 | boolean |
+
+- 預設 `false`：回傳形狀與未加此參數時完全相同；工具仍為唯讀，不建立、不修改任何元素。
+- 選填 `maxRawLines`（預設 5000，`0` = 不限制，負值會被拒絕）：僅限制 `rawLines` 筆數，避免大型圖層回應過大；`rawLineCount` 仍為實際總數。`centerlines` 不受此上限影響。
+- 已知辨識限制（重疊長度與寬度取自程式碼；誤配與轉角短少取自提案者實測）：重疊長度須大於 300mm 才配對；寬度範圍 100 ≤ 寬 ≤ 2500mm（`DwgBeamExecutor.cs` 的範圍檢查；2026-12-08 修正前起始上限為 2000mm，2000–2500mm 的配對實際上選不到），柱外框等封閉矩形可能被誤配成「很寬的樑」；L 形／ㄈ 形多段線轉角處每段中心線會短少半個厚度，需由呼叫端補齊。
+- 用於牆／女兒牆取線是呼叫端自行的延伸用法：提案者在其環境（Revit 2023）回報可行，但**維護者尚未在實機 Revit 上驗證**，使用前務必先以 `centerlines` / `rawLines` 檢查辨識結果，再交給 `create_wall`。
+- Reference：牆的完整串接流程見 `domain/dwg-double-line-wall-extraction.md`。
