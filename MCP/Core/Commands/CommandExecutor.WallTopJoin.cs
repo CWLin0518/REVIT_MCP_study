@@ -95,7 +95,7 @@ namespace RevitMCP.Core
             List<string> failedInfos = new List<string>();
             Dictionary<string, int> levelStats = selectedLevels.ToDictionary(lv => lv.Name, lv => 0);
 
-            using (Transaction trans = new Transaction(doc, "接合牆體頂部與上方構件"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "接合牆體頂部與上方構件"))
             {
                 trans.Start();
 

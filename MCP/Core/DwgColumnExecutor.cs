@@ -242,7 +242,7 @@ namespace RevitMCP.Core
             var unmatchedLabels = new List<string>();
             var matchDebug = new List<string>(); // label→type→dist，最多10筆
 
-            using (var tr = new Transaction(doc, $"從DWG建立{columnTypeName}"))
+            using (var tr = TransactionHelper.Begin(doc, $"從DWG建立{columnTypeName}"))
             {
                 tr.Start();
                 if (!baseSym.IsActive) { baseSym.Activate(); doc.Regenerate(); }

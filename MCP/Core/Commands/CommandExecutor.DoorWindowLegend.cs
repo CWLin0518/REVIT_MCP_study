@@ -916,7 +916,7 @@ namespace RevitMCP.Core
                 .ToList();
             int appliedCount = 0;
             int orphansRemovedCount = 0;
-            Transaction transaction = new Transaction(doc, "遷移門窗圖例 A+ ownership");
+            Transaction transaction = TransactionHelper.Begin(doc, "遷移門窗圖例 A+ ownership");
             try
             {
                 transaction.Start();

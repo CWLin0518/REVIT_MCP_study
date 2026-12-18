@@ -79,18 +79,39 @@ drawn as separate polylines so the two roles are distinguishable. If the user wa
 
 **B + C** — do B, then C into the same family; hide the imported body in plan views (the user sets imported-geometry visibility in Revit; `rfa_set_form_visibility` does not cover imports).
 
-### Step 4 — Verify, save, load
+### Step 4 — Self-check
 
 | Check | How | Pass |
 |---|---|---|
-| Size matches source | `sizeMm` / `boundingBoxMm` from the build calls vs. source size | Within a few mm; a 10× or 25.4× gap means wrong units |
+| Size matches source | `sizeMm` / `boundingBoxMm` from the build calls vs. source size | Tolerance per domain 10.3 (±1 mm for stated dimensions or a model source); a 10× or 25.4× gap means wrong units |
 | Has a type | `rfa_get_document_info` | ≥ 1 type |
-| Flex (route A only) | `rfa_set_family_type` with clearly different values, then back; `rfa_list_constraints` | Forms follow the parameters |
+| Flex (route A only) | `rfa_set_family_type` with clearly different values, then back; `rfa_list_constraints` | Forms follow the parameters; values restored afterwards |
 | Plan lines (route C) | `totalCreated`, `skipped`, `boundingBoxMm` vs. `planBboxMm` | Counts match, no unexpected skips |
 
-Then `rfa_save_as` (if not already saved at the confirmed path) and, if the user wants it in a project that is already open, `rfa_load_into_project`. After placing in the project, `get_element_geometry` can confirm the placed size (hosted lighting bbox includes the light-source symbol).
+### Step 5 — Independent verification (mandatory for every new family)
 
-Final report: template, route (A/B/C), family path, types and parameters created, size check result, anything skipped or left for the user.
+The builder's self-check is not enough: it shares the builder's assumptions. Before reporting the family as done, spawn a **fresh** `rfa-family-verifier` subagent (`Agent` with `subagent_type: "rfa-family-verifier"`; never `fork`). Method: domain section 10.
+
+1. Write the brief. The verifier cannot see this conversation, so include everything (domain 10.1):
+   - family title / path; expected category and host; whether it is meant to be recessed into the host
+   - source: image path(s), Rhino object ids, or the stated dimensions; route A/B/C
+   - expected overall size and part list; for route B the `rfa_import_cad` `id` and `boundingBoxMm`
+   - placed instance id and host id, if any; an `outputDir` in the scratchpad for plan images
+   - constraints: read-only, no Revit/Rhino writes, no git, no file writes; trust the model over the brief when they disagree; if the source is client material, say it is confidential and do not name the client, project code or document title in the brief
+2. Do not call Revit tools while the verifier runs.
+3. Act on its verdict (domain 10.6):
+   - `PASS` → Step 6.
+   - `FAIL` → fix using its evidence (shape changes go through domain 6.4 delete-and-rebuild), redo Step 4, then spawn a **new** verifier. At most 3 rounds per family; if a `FAIL` remains after round 3, stop and report the open items to the user.
+   - `INDETERMINATE` items → tell the user exactly what was not verified and why; never present them as passed.
+4. Host checks the verifier makes (domain 10.4): parts buried in the ceiling (`maxZ` above the `Ceiling` plane), pendants not reaching the ceiling, parts inside the wall thickness, parts sunk below or floating above the level, and recessed families without a void/opening to cut the host.
+
+If the user places the family in a project (a Revit write — confirm first), run the verifier again with the instance id and host id so it checks the placed instance against the real host and compares a plan image of it with the source (domain 10.5).
+
+### Step 6 — Save, load, report
+
+`rfa_save_as` (if not already saved at the confirmed path) and, if the user wants it in a project that is already open, `rfa_load_into_project`.
+
+Final report: template, route (A/B/C), family path, types and parameters created, self-check result, the verifier's overall verdict and per-check results (including `INDETERMINATE` items and verification rounds used), anything skipped or left for the user.
 
 ## 工具
 
@@ -115,8 +136,9 @@ Final report: template, route (A/B/C), family path, types and parameters created
 | `rfa_save_as` / `rfa_load_into_project` | Save and load |
 | `list_slots` / `spawn_slot` / `run_python` / `close_slot` | Rhino source inspection and export |
 | `get_element_geometry` | Check the placed size in the project |
+| `Agent` → `rfa-family-verifier` | Step 5 independent, read-only verification (`.claude/agents/rfa-family-verifier.md`) |
 
 ## Reference
 
-- `domain/rfa-family-authoring.md` — section 3 (build order), 4 (coordinates), 5.7 (templates), 5.15 (connectors), 5.16 (CAD import and template origins).
+- `domain/rfa-family-authoring.md` — section 3 (build order), 4 (coordinates), 5.7 (templates), 5.15 (connectors), 5.16 (CAD import and template origins), 10 (independent verification).
 - `.claude/skills/rhino-furniture-plan/SKILL.md` — route C.

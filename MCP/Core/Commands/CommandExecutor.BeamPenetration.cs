@@ -894,7 +894,7 @@ namespace RevitMCP.Core
             Document doc = _uiApp.ActiveUIDocument.Document;
             View activeView = doc.ActiveView;
 
-            using (Transaction trans = new Transaction(doc, "清除舊有穿梁標註"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "清除舊有穿梁標註"))
             {
                 trans.Start();
 

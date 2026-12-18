@@ -32,7 +32,7 @@ namespace RevitMCP.Core
             int convertedCount = 0;
             var convertedIds = new List<long>();
 
-            using (Transaction t = new Transaction(doc, "轉換為模型樣式"))
+            using (Transaction t = TransactionHelper.Begin(doc, "轉換為模型樣式"))
             {
                 t.Start();
                 try
@@ -141,7 +141,7 @@ namespace RevitMCP.Core
                 .Cast<Viewport>()
                 .ToList();
 
-            using (Transaction t = new Transaction(doc, "自動轉換旋轉剖面圖填滿樣式"))
+            using (Transaction t = TransactionHelper.Begin(doc, "自動轉換旋轉剖面圖填滿樣式"))
             {
                 t.Start();
                 try
@@ -354,7 +354,7 @@ namespace RevitMCP.Core
 
                 int createdCount = 0;
                 List<IdType> generatedIds;
-                using (Transaction t = new Transaction(doc, "\u7522\u751f RC \u586b\u6eff\u5340\u57df"))
+                using (Transaction t = TransactionHelper.Begin(doc, "\u7522\u751f RC \u586b\u6eff\u5340\u57df"))
                 {
                     t.Start();
                     createdCount = Internal_CreateRCFilledRegionInView(doc, activeView, regionType, invisibleLineStyleId, out generatedIds);
@@ -669,7 +669,7 @@ namespace RevitMCP.Core
                     View view = doc.GetElement(vId) as View;
                     if (view == null) continue;
 
-                    using (Transaction t = new Transaction(doc, $"Batch RC 貼紙 - {view.Name}"))
+                    using (Transaction t = TransactionHelper.Begin(doc, $"Batch RC 貼紙 - {view.Name}"))
                     {
                         t.Start();
                         List<IdType> ids;

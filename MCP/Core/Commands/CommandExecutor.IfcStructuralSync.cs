@@ -121,7 +121,7 @@ namespace RevitMCP.Core
 
                 if (replacementElementIds.Count > 0)
                 {
-                    using (Transaction trans = new Transaction(doc, "Replace existing IFC structural sync elements"))
+                    using (Transaction trans = TransactionHelper.Begin(doc, "Replace existing IFC structural sync elements"))
                     {
                         trans.Start();
                         foreach (ElementId elementId in replacementElementIds)

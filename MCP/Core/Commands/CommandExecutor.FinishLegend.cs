@@ -111,7 +111,7 @@ namespace RevitMCP.Core
                 .Cast<FillPatternElement>()
                 .FirstOrDefault(x => x.GetFillPattern().IsSolidFill);
 
-            using (var tx = new Transaction(doc, "建立粉刷層材料圖例"))
+            using (var tx = TransactionHelper.Begin(doc, "建立粉刷層材料圖例"))
             {
                 tx.Start();
 

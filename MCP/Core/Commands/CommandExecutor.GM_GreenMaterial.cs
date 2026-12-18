@@ -78,6 +78,7 @@ namespace RevitMCP.Core
                     { "Roofs", BuiltInCategory.OST_Roofs },
                     { "CurtainPanels", BuiltInCategory.OST_CurtainWallPanels },
                     { "StructuralFraming", BuiltInCategory.OST_StructuralFraming },
+                    { "Rooms", BuiltInCategory.OST_Rooms },
                 };
 
                 if (builtInMap.TryGetValue(name, out var bic))
@@ -222,7 +223,7 @@ namespace RevitMCP.Core
                 int totalFailed = 0;
                 var results = new List<object>();
 
-                using (Transaction trans = new Transaction(doc, "載入綠建材共享參數"))
+                using (Transaction trans = TransactionHelper.Begin(doc, "載入綠建材共享參數"))
                 {
                     trans.Start();
 
@@ -489,7 +490,7 @@ namespace RevitMCP.Core
                 };
             }
 
-            using (Transaction trans = new Transaction(doc, $"複製類型與實體建立綠建材材質: {newTypeName}"))
+            using (Transaction trans = TransactionHelper.Begin(doc, $"複製類型與實體建立綠建材材質: {newTypeName}"))
             {
                 trans.Start();
                 ElementType newType = source.Duplicate(newTypeName);
@@ -548,7 +549,7 @@ namespace RevitMCP.Core
             if (dryRun)
                 return DryRunMaterialCreationPlan(doc, materialName);
 
-            using (Transaction trans = new Transaction(doc, $"建立純淨材質: {materialName}"))
+            using (Transaction trans = TransactionHelper.Begin(doc, $"建立純淨材質: {materialName}"))
             {
                 trans.Start();
                 Color col = new Color(235, 245, 240);
@@ -582,7 +583,7 @@ namespace RevitMCP.Core
             if (dryRun)
                 return DryRunMaterialCreationPlan(doc, materialName, new { r, g, b });
 
-            using (Transaction trans = new Transaction(doc, $"建立獨立綠建材材質: {materialName}"))
+            using (Transaction trans = TransactionHelper.Begin(doc, $"建立獨立綠建材材質: {materialName}"))
             {
                 trans.Start();
                 Color col = new Color((byte)r, (byte)g, (byte)b);
@@ -834,7 +835,7 @@ namespace RevitMCP.Core
                 };
             }
 
-            using (Transaction trans = new Transaction(doc, $"寫入綠建材共享參數: {type.Name}"))
+            using (Transaction trans = TransactionHelper.Begin(doc, $"寫入綠建材共享參數: {type.Name}"))
             {
                 trans.Start();
                 PopulateWrittenAndMissing();
@@ -990,7 +991,7 @@ namespace RevitMCP.Core
                 };
             }
 
-            using (Transaction trans = new Transaction(doc, $"複製類型與實體建立單一材質: {materialName}"))
+            using (Transaction trans = TransactionHelper.Begin(doc, $"複製類型與實體建立單一材質: {materialName}"))
             {
                 trans.Start();
                 ElementType newType = source.Duplicate(materialName);
@@ -1075,7 +1076,7 @@ namespace RevitMCP.Core
                 };
             }
 
-            using (Transaction trans = new Transaction(doc, $"複製類型（不修改構造）: {newTypeName}"))
+            using (Transaction trans = TransactionHelper.Begin(doc, $"複製類型（不修改構造）: {newTypeName}"))
             {
                 trans.Start();
                 ElementType newType = source.Duplicate(newTypeName);
@@ -1178,7 +1179,7 @@ namespace RevitMCP.Core
                 };
             }
 
-            using (Transaction trans = new Transaction(doc, $"複製類型與實體建立多層綠建材構造: {newTypeName}"))
+            using (Transaction trans = TransactionHelper.Begin(doc, $"複製類型與實體建立多層綠建材構造: {newTypeName}"))
             {
                 trans.Start();
                 ElementType newType = source.Duplicate(newTypeName);
@@ -1346,7 +1347,7 @@ namespace RevitMCP.Core
                 };
             }
 
-            using (Transaction trans = new Transaction(doc, $"設定材質表面樣式: {mat.Name}"))
+            using (Transaction trans = TransactionHelper.Begin(doc, $"設定材質表面樣式: {mat.Name}"))
             {
                 trans.Start();
 

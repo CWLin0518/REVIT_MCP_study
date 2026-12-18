@@ -352,7 +352,7 @@ namespace RevitMCP.Core
 
             if (willWrite)
             {
-                using (Transaction trans = new Transaction(doc, "重新排序編號房間"))
+                using (Transaction trans = TransactionHelper.Begin(doc, "重新排序編號房間"))
                 {
                     trans.Start();
                     try

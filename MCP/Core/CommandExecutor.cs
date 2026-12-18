@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
@@ -62,6 +62,8 @@ namespace RevitMCP.Core
         /// </summary>
         public RevitCommandResponse ExecuteCommand(RevitCommandRequest request)
         {
+            // Collect warnings deleted by SilentFailuresPreprocessor / WarningSwallower during this command.
+            SuppressedWarningLog.Begin();
             try
             {
                 var parameters = request.Parameters as JObject ?? new JObject();
@@ -207,6 +209,12 @@ namespace RevitMCP.Core
                         result = PlaceFurniture(parameters);
                         break;
 
+                    case "load_family_from_path":
+                        result = LoadFamilyFromPath(parameters);
+                        break;
+                    case "find_host_at_point":
+                        result = FindHostAtPoint(parameters);
+                        break;
                     case "place_family_instances":
                         result = PlaceFamilyInstances(parameters);
                         break;
@@ -221,6 +229,14 @@ namespace RevitMCP.Core
 
                     case "renumber_rooms_by_level":
                         result = RenumberRoomsByLevel(parameters);
+                        break;
+
+                    case "create_rooms_in_empty_regions":
+                        result = CreateRoomsInEmptyRegions(parameters);
+                        break;
+
+                    case "tag_rooms_in_view":
+                        result = TagRoomsInView(parameters);
                         break;
 
                     case "get_room_surface_areas":
@@ -239,6 +255,9 @@ namespace RevitMCP.Core
                         break;
                     case "create_room_interior_elevations":
                         result = CreateRoomInteriorElevations(parameters);
+                        break;
+                    case "create_grid_range_elevations":
+                        result = CreateGridRangeElevations(parameters);
                         break;
                     case "copy_room_ceilings_with_lighting":
                         result = CopyRoomCeilingsWithLighting(parameters);
@@ -321,6 +340,10 @@ namespace RevitMCP.Core
                         result = OverrideElementGraphics(parameters);
                         break;
                     
+                    case "get_element_overrides":
+                        result = GetElementOverrides(parameters);
+                        break;
+
                     case "clear_element_override":
                         result = ClearElementOverride(parameters);
                         break;
@@ -335,6 +358,10 @@ namespace RevitMCP.Core
 
                     case "join_wall_tops":
                         result = JoinWallTops(parameters);
+                        break;
+
+                    case "join_geometry":
+                        result = JoinGeometry(parameters);
                         break;
 
                     // === 解除幾何接合（劉可 PR#30 bundle②）===
@@ -450,11 +477,64 @@ namespace RevitMCP.Core
                     case "create_filled_region":
                         result = CreateFilledRegion(parameters);
                         break;
+                    case "batch_annotate_sections":
+                        result = BatchAnnotateSections(parameters);
+                        break;
                     case "create_text_note":
                         result = CreateTextNote(parameters);
                         break;
                     case "export_smoke_review_excel":
                         result = ExportSmokeReviewExcel(parameters);
+                        break;
+
+                    // === 室內裝修審查圖說（domain/interior-review-drawings.md）===
+                    case "get_room_area_decomposition":
+                        result = GetRoomAreaDecomposition(parameters);
+                        break;
+                    case "get_ceiling_boundaries":
+                        result = GetCeilingBoundaries(parameters);
+                        break;
+                    case "create_ceiling_quantity_review":
+                        result = CreateCeilingQuantityReview(parameters);
+                        break;
+                    case "get_view_wall_centerline_faces":
+                        result = GetViewWallCenterlineFaces(parameters);
+                        break;
+                    case "create_interior_area_plan":
+                        result = CreateInteriorAreaPlan(parameters);
+                        break;
+                    case "create_area_calculation_drafting_view":
+                        result = CreateAreaCalculationDraftingView(parameters);
+                        break;
+                    case "create_walking_distance_review":
+                        result = CreateWalkingDistanceReview(parameters);
+                        break;
+                    case "create_egress_walking_distance_review":
+                        result = CreateEgressWalkingDistanceReview(parameters);
+                        break;
+                    case "match_rooms_across_phases":
+                        result = MatchRoomsAcrossPhases(parameters);
+                        break;
+                    case "create_partition_wall_review":
+                        result = CreatePartitionWallReview(parameters);
+                        break;
+                    case "tag_doors_windows_in_view":
+                        result = TagDoorsWindowsInView(parameters);
+                        break;
+                    case "create_door_window_brief_schedules":
+                        result = CreateDoorWindowBriefSchedules(parameters);
+                        break;
+                    case "create_scope_wall_legend":
+                        result = CreateScopeWallLegend(parameters);
+                        break;
+                    case "create_ceiling_legend":
+                        result = CreateCeilingLegend(parameters);
+                        break;
+                    case "create_fire_compartment_review":
+                        result = CreateFireCompartmentReview(parameters);
+                        break;
+                    case "set_project_information":
+                        result = SetProjectInformation(parameters);
                         break;
 
                     // === 樓梯法規檢核模組 ===
@@ -466,6 +546,9 @@ namespace RevitMCP.Core
                         break;
                     case "check_stair_headroom":
                         result = CheckStairHeadroom(parameters);
+                        break;
+                    case "create_stair":
+                        result = CreateStair(parameters);
                         break;
                     case "create_stair_text_note_with_leader":
                         result = CreateTextNoteWithLeader(parameters);
@@ -492,6 +575,9 @@ namespace RevitMCP.Core
                     case "get_sheet_viewport_details":
                         result = GetSheetViewportDetails(parameters);
                         break;
+                    case "place_views_on_sheet":
+                        result = PlaceViewsOnSheet(parameters);
+                        break;
                     case "arrange_viewports_on_sheet":
                         result = ArrangeViewportsOnSheet(parameters);
                         break;
@@ -500,6 +586,9 @@ namespace RevitMCP.Core
                         break;
                     case "scale_drafting_view_height":
                         result = ScaleDraftingViewHeight(parameters);
+                        break;
+                    case "create_floor_plan_type":
+                        result = CreateFloorPlanType(parameters);
                         break;
                     case "create_floor_plans_from_template":
                         result = CreateFloorPlansFromTemplate(parameters);
@@ -587,6 +676,9 @@ namespace RevitMCP.Core
                         break;
                     case "shift_view_cropbox":
                         result = ShiftViewCropBox(parameters);
+                        break;
+                    case "export_view_image":
+                        result = ExportViewImage(parameters);
                         break;
                     case "move_text_notes_in_views":
                         result = MoveTextNotesInViews(parameters);
@@ -711,6 +803,17 @@ namespace RevitMCP.Core
                     case "set_wall_location_lines":
                         result = SetWallLocationLines(parameters);
                         break;
+                    case "copy_elements_to_levels":
+                        result = CopyElementsToLevels(parameters);
+                        break;
+
+                    case "set_wall_type_cut_patterns":
+                        result = SetWallTypeCutPatterns(parameters);
+                        break;
+
+                    case "create_wall_face_finish":
+                        result = CreateWallFaceFinish(parameters);
+                        break;
 
                     // === 視圖與基準線調整模組 ===
                     case "adjust_section_datums":
@@ -754,6 +857,9 @@ namespace RevitMCP.Core
                         break;
                     case "duplicate_views_with_detailing":
                         result = DuplicateViewsWithDetailing(parameters);
+                        break;
+                    case "list_fill_patterns":
+                        result = ListFillPatterns(parameters);
                         break;
                     case "create_room_filled_regions":
                         result = CreateRoomFilledRegions(parameters);
@@ -890,9 +996,16 @@ namespace RevitMCP.Core
                         result = RfaImportCad(parameters);
                         break;
 
+                    case "rfa_cut_geometry":
+                        result = RfaCutGeometry(parameters);
+                        break;
+
                     default:
                         throw new NotImplementedException($"未實作的命令: {request.CommandName}");
                 }
+
+                // Additive only: object results gain "SuppressedWarnings" when any warning was suppressed.
+                result = SuppressedWarningLog.AttachTo(result, SuppressedWarningLog.Drain());
 
                 return new RevitCommandResponse
                 {
@@ -903,6 +1016,9 @@ namespace RevitMCP.Core
             }
             catch (Exception ex)
             {
+                var lostWarnings = SuppressedWarningLog.Drain();
+                if (lostWarnings.Count > 0)
+                    Logger.Info($"[SuppressedWarningLog] Command \"{request.CommandName}\" failed; {lostWarnings.Count} suppressed warning group(s) were logged but not returned");
                 return new RevitCommandResponse
                 {
                     Success = false,
@@ -931,7 +1047,7 @@ namespace RevitMCP.Core
             XYZ start = new XYZ(startX / 304.8, startY / 304.8, 0);
             XYZ end = new XYZ(endX / 304.8, endY / 304.8, 0);
 
-            using (Transaction trans = new Transaction(doc, "建立牆"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "建立牆"))
             {
                 trans.Start();
 
@@ -1061,9 +1177,14 @@ namespace RevitMCP.Core
         private object DeleteElement(JObject parameters)
         {
             Document doc = _uiApp.ActiveUIDocument.Document;
+            if (parameters["elementIds"] is JArray batchIds)
+            {
+                return DeleteElementsBatch(doc, batchIds, parameters["dryRun"]?.Value<bool>() ?? true,
+                    parameters["unpin"]?.Value<bool>() ?? false);
+            }
             IdType elementId = parameters["elementId"]?.Value<IdType>() ?? 0;
 
-            using (Transaction trans = new Transaction(doc, "刪除元素"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "刪除元素"))
             {
                 trans.Start();
 
@@ -1084,6 +1205,79 @@ namespace RevitMCP.Core
         }
 
         /// <summary>
+        /// Batch delete in one transaction. Each id is deleted on its own so one refusal does not
+        /// hide the others; everything Revit removes along with it (hosted doors, tags...) is reported
+        /// by category. dryRun rolls the whole transaction back.
+        /// </summary>
+        private object DeleteElementsBatch(Document doc, JArray ids, bool dryRun, bool unpin)
+        {
+            var unpinned = new JArray();
+            var requested = new List<IdType>();
+            foreach (JToken t in ids) requested.Add(t.Value<IdType>());
+            var failed = new JArray();
+            var deletedAll = new HashSet<ElementId>();
+            var depCategory = new Dictionary<ElementId, string>();
+            int deletedRequested = 0;
+
+            using (Transaction trans = TransactionHelper.Begin(doc, "批次刪除元素"))
+            {
+                trans.Start();
+                foreach (IdType idv in requested.Distinct())
+                {
+                    var id = new ElementId(idv);
+                    if (deletedAll.Contains(id)) { deletedRequested++; continue; }
+                    Element e = doc.GetElement(id);
+                    if (e == null) { failed.Add(new JObject { ["Id"] = idv, ["Reason"] = "找不到元素" }); continue; }
+                    if (e.Pinned)
+                    {
+                        if (!unpin) { failed.Add(new JObject { ["Id"] = idv, ["Category"] = e.Category?.Name, ["Reason"] = "元素已釘選（Pinned）；unpin=true 才會解除釘選後刪除" }); continue; }
+                        e.Pinned = false;
+                        unpinned.Add(idv);
+                    }
+                    foreach (ElementId dep in e.GetDependentElements(null))
+                    {
+                        if (!depCategory.ContainsKey(dep))
+                            depCategory[dep] = doc.GetElement(dep)?.Category?.Name ?? "(無品類)";
+                    }
+                    try
+                    {
+                        ICollection<ElementId> gone = doc.Delete(id);
+                        deletedRequested++;
+                        foreach (ElementId g in gone) deletedAll.Add(g);
+                    }
+                    catch (Exception ex)
+                    {
+                        failed.Add(new JObject { ["Id"] = idv, ["Category"] = e.Category?.Name, ["Reason"] = ex.Message });
+                    }
+                }
+                if (dryRun) trans.RollBack();
+                else trans.Commit();
+            }
+
+            var requestedSet = new HashSet<ElementId>(requested.Select(v => new ElementId(v)));
+            var collateralIds = deletedAll.Where(d => !requestedSet.Contains(d)).ToList();
+            int collateral = collateralIds.Count;
+            var collateralByCategory = new JObject();
+            foreach (var grp in collateralIds.GroupBy(d => depCategory.TryGetValue(d, out var c) ? c : "(未知)"))
+                collateralByCategory[grp.Key] = grp.Count();
+            return new JObject
+            {
+                ["Success"] = failed.Count == 0,
+                ["DryRun"] = dryRun,
+                ["Committed"] = !dryRun,
+                ["RequestedCount"] = requested.Distinct().Count(),
+                ["DeletedRequestedCount"] = deletedRequested,
+                ["TotalDeletedByRevit"] = deletedAll.Count,
+                ["CollateralCount"] = collateral,
+                ["UnpinnedCount"] = unpinned.Count,
+                ["Unpinned"] = unpinned,
+                ["CollateralByCategory"] = collateralByCategory,
+                ["CollateralIds"] = new JArray(collateralIds.Select(d => (object)d.GetIdValue())),
+                ["Failed"] = failed
+            };
+        }
+
+        /// <summary>
         /// 建立樓板
         /// </summary>
         private object CreateFloor(JObject parameters)
@@ -1098,7 +1292,7 @@ namespace RevitMCP.Core
                 throw new Exception("需要至少 3 個點來建立樓板");
             }
 
-            using (Transaction trans = new Transaction(doc, "建立樓板"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "建立樓板"))
             {
                 trans.Start();
 
@@ -1153,6 +1347,51 @@ namespace RevitMCP.Core
         private object ModifyElementParameter(JObject parameters)
         {
             Document doc = _uiApp.ActiveUIDocument.Document;
+            if (parameters["elementIds"] is JArray batchIds)
+            {
+                // batch mode: same parameter/value on every id, one transaction each inside a group;
+                // dryRun (default true) rolls the whole group back
+                bool dryRun = parameters["dryRun"]?.Value<bool>() ?? true;
+                var done = new JArray();
+                var failed = new JArray();
+                using (var group = new TransactionGroup(doc, "批次修改參數"))
+                {
+                    group.Start();
+                    foreach (JToken t in batchIds)
+                    {
+                        var one = (JObject)parameters.DeepClone();
+                        one.Remove("elementIds");
+                        one.Remove("dryRun");
+                        one["elementId"] = t;
+                        try
+                        {
+                            ModifyElementParameter(one);
+                            Element e = doc.GetElement(new ElementId(t.Value<IdType>()));
+                            done.Add(new JObject
+                            {
+                                ["Id"] = t,
+                                ["Value"] = e?.LookupParameter(parameters["parameterName"]?.Value<string>() ?? "")?.AsValueString()
+                                    ?? e?.LookupParameter(parameters["parameterName"]?.Value<string>() ?? "")?.AsString(),
+                            });
+                        }
+                        catch (Exception ex)
+                        {
+                            failed.Add(new JObject { ["Id"] = t, ["Reason"] = ex.Message });
+                        }
+                    }
+                    if (dryRun) group.RollBack(); else group.Assimilate();
+                }
+                return new
+                {
+                    Success = failed.Count == 0,
+                    DryRun = dryRun,
+                    Committed = !dryRun,
+                    RequestedCount = batchIds.Count,
+                    ModifiedCount = done.Count,
+                    Modified = done,
+                    Failed = failed,
+                };
+            }
             IdType elementId = parameters["elementId"]?.Value<IdType>() ?? 0;
             string parameterName = parameters["parameterName"]?.Value<string>();
             string value = parameters["value"]?.Value<string>();
@@ -1168,7 +1407,7 @@ namespace RevitMCP.Core
                 throw new Exception($"找不到元素 ID: {elementId}");
             }
 
-            using (Transaction trans = new Transaction(doc, "修改參數"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "修改參數"))
             {
                 trans.Start();
 
@@ -1274,7 +1513,7 @@ namespace RevitMCP.Core
                 throw new Exception($"找不到牆 ID: {wallId}");
             }
 
-            using (Transaction trans = new Transaction(doc, "建立門"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "建立門"))
             {
                 trans.Start();
 
@@ -1377,7 +1616,7 @@ namespace RevitMCP.Core
                 throw new Exception($"找不到牆 ID: {wallId}");
             }
 
-            using (Transaction trans = new Transaction(doc, "建立窗"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "建立窗"))
             {
                 trans.Start();
 
@@ -1578,7 +1817,7 @@ namespace RevitMCP.Core
             // 轉換座標（公釐 → 英尺）
             XYZ location = new XYZ(x / 304.8, y / 304.8, 0);
 
-            using (Transaction trans = new Transaction(doc, "建立柱子"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "建立柱子"))
             {
                 trans.Start();
 
@@ -1700,7 +1939,7 @@ namespace RevitMCP.Core
             // 轉換座標（公釐 → 英尺）
             XYZ location = new XYZ(x / 304.8, y / 304.8, 0);
 
-            using (Transaction trans = new Transaction(doc, "放置家具"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "放置家具"))
             {
                 trans.Start();
 
@@ -2462,7 +2701,7 @@ namespace RevitMCP.Core
                 throw new Exception($"找不到視圖 ID: {viewId}");
             }
 
-            using (Transaction trans = new Transaction(doc, "建立尺寸標註"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "建立尺寸標註"))
             {
                 trans.Start();
 
@@ -2620,7 +2859,7 @@ namespace RevitMCP.Core
             var measurements = new List<object>();
             var widthValues = new List<double>();
 
-            using (Transaction trans = new Transaction(doc, "走廊寬度標註"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "走廊寬度標註"))
             {
                 trans.Start();
 
@@ -3502,7 +3741,7 @@ namespace RevitMCP.Core
                 useCutPattern = isPlanView && !isProjectedFloorLike;
             }
 
-            using (Transaction trans = new Transaction(doc, "Override Element Graphics"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "Override Element Graphics"))
             {
                 trans.Start();
 
@@ -3626,7 +3865,7 @@ namespace RevitMCP.Core
                 throw new Exception("請提供至少一個元素 ID");
             }
 
-            using (Transaction trans = new Transaction(doc, "Clear Element Override"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "Clear Element Override"))
             {
                 trans.Start();
 
@@ -3712,7 +3951,7 @@ namespace RevitMCP.Core
             int unjoinedCount = 0;
             _unjoinedPairs.Clear();
 
-            using (Transaction trans = new Transaction(doc, "Unjoin Wall Geometry"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "Unjoin Wall Geometry"))
             {
                 trans.Start();
 
@@ -3791,7 +4030,7 @@ namespace RevitMCP.Core
 
             int rejoinedCount = 0;
 
-            using (Transaction trans = new Transaction(doc, "Rejoin Wall Geometry"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "Rejoin Wall Geometry"))
             {
                 trans.Start();
 
@@ -4039,7 +4278,7 @@ namespace RevitMCP.Core
             var checker = new ExteriorWallOpeningChecker(doc);
             var allResults = new List<object>();
 
-            using (Transaction trans = new Transaction(doc, "外牆開口檢討"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "外牆開口檢討"))
             {
                 // 使用防禦性交易處理
                 bool isTransactionStarted = false;
@@ -4314,7 +4553,7 @@ namespace RevitMCP.Core
             string categoryName = parameters["category"]?.Value<string>();
             var fieldNames = parameters["fields"]?.ToObject<List<string>>() ?? new List<string>();
 
-            using (Transaction trans = new Transaction(doc, "建立明細表"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "建立明細表"))
             {
                 trans.Start();
 
@@ -4486,7 +4725,7 @@ namespace RevitMCP.Core
             Element pipe = doc.GetElement(new ElementId(pipeIdValue));
             if (pipe == null) throw new Exception("找不到管件");
 
-            using (Transaction trans = new Transaction(doc, "安裝管帽"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "安裝管帽"))
             {
                 trans.Start();
 

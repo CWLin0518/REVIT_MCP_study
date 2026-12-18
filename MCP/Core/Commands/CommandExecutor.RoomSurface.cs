@@ -86,7 +86,7 @@ namespace RevitMCP.Core
 
                 try
                 {
-                    using (var tx = new Transaction(doc, "寫入粉刷層資訊（預設值）"))
+                    using (var tx = TransactionHelper.Begin(doc, "寫入粉刷層資訊（預設值）"))
                     {
                         tx.Start();
                         WriteFinishToRoomParameters(doc, cachedRooms, cachedResults);
@@ -225,7 +225,7 @@ namespace RevitMCP.Core
             {
                 try
                 {
-                    using (var tx = new Transaction(doc, "寫入粉刷層資訊"))
+                    using (var tx = TransactionHelper.Begin(doc, "寫入粉刷層資訊"))
                     {
                         tx.Start();
                         WriteFinishToRoomParameters(doc, targetRooms, roomResults);

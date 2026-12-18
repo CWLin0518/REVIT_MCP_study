@@ -89,15 +89,29 @@ export const viewportPositionTools: Tool[] = [
     },
     {
         name: "move_viewport_titles",
-        description: "批次移動 viewport 標題（label line + text）的位置。支援兩種模式：(1) below-view-center: 將標題置中放在 view 正下方（自動計算 cropbox 底邊中心 + gapMm 距離）；(2) reset: LabelOffset 還原為 XYZ.Zero（Revit 預設位置，通常在 viewport 左下角）。識別目標 viewports 與 position_viewports_on_sheet 相同：viewportIds / viewIds / viewNames / viewNameContains，可加 sheetNumbers / viewTypeFilter 過濾。觸發條件：使用者提到 viewport 標題位置、視埠標題、view title 對齊、把標題挪到視圖下方、reset title position。建議搭配 dryRun=true 先預覽。",
+        description: "批次移動 viewport 標題（label line + text）的位置。支援三種模式：(1) below-view-center: 將標題置中放在 view 正下方（自動計算 cropbox 底邊中心 + gapMm 距離）；(2) reset: LabelOffset 還原為 XYZ.Zero（Revit 預設位置，通常在 viewport 左下角）；(3) at-point: 將標題角點移到指定 sheet 座標（mm），用於多張圖紙標題統一位置。識別目標 viewports 與 position_viewports_on_sheet 相同：viewportIds / viewIds / viewNames / viewNameContains，可加 sheetNumbers / viewTypeFilter 過濾。觸發條件：使用者提到 viewport 標題位置、視埠標題、view title 對齊、把標題挪到視圖下方、reset title position。建議搭配 dryRun=true 先預覽。",
         inputSchema: {
             type: "object",
             properties: {
                 mode: {
                     type: "string",
-                    enum: ["below-view-center", "reset"],
-                    description: "below-view-center: 標題置中於 view 正下方（透過 cropbox 計算）；reset: 還原預設位置",
+                    enum: ["below-view-center", "reset", "at-point"],
+                    description: "below-view-center: 標題置中於 view 正下方（透過 cropbox 計算）；reset: 還原預設位置；at-point: 將標題 outline 的 labelAnchor 角點移到 sheet 絕對座標 (targetXMm, targetYMm)，用於多張 sheet 標題統一位置",
                     default: "below-view-center"
+                },
+                targetXMm: {
+                    type: "number",
+                    description: "at-point 模式：目標 sheet X 座標（mm）"
+                },
+                targetYMm: {
+                    type: "number",
+                    description: "at-point 模式：目標 sheet Y 座標（mm）"
+                },
+                labelAnchor: {
+                    type: "string",
+                    enum: ["bottom-right", "bottom-left", "top-right", "top-left", "center"],
+                    description: "at-point 模式：標題 outline 哪個點對齊到目標座標（預設 bottom-right）",
+                    default: "bottom-right"
                 },
                 gapMm: {
                     type: "number",

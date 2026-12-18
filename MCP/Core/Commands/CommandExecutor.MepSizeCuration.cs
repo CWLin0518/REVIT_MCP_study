@@ -561,7 +561,7 @@ namespace RevitMCP.Core
             }
 
             // ── ② 執行：單一 Transaction（先減後增，讓「換尺寸」語意正確）────
-            using (Transaction t = new Transaction(doc, "Curate MEP Sizes"))
+            using (Transaction t = TransactionHelper.Begin(doc, "Curate MEP Sizes"))
             {
                 t.Start();
                 foreach (MepSizeSnapshot s in toRemove) MepRemoveSize(pipeSegment, ductSettings, ductShape, s.NominalFeet);
@@ -590,7 +590,7 @@ namespace RevitMCP.Core
 
             if (missing.Count > 0)
             {
-                using (Transaction t = new Transaction(doc, "Restore Accidentally Removed MEP Sizes"))
+                using (Transaction t = TransactionHelper.Begin(doc, "Restore Accidentally Removed MEP Sizes"))
                 {
                     t.Start();
                     foreach (double lost in missing)

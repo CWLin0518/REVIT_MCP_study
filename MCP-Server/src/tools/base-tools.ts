@@ -69,26 +69,30 @@ export const baseTools: Tool[] = [
     },
     {
         name: "delete_element",
-        description: "依 Element ID 刪除 Revit 元素。",
+        description: "依 Element ID 刪除 Revit 元素。給 elementId 刪單一元素（立即執行）；給 elementIds 批次刪除：同一交易內逐一刪除，單筆失敗不影響其他筆，回報連帶被 Revit 刪除的元素（如牆上的門、標籤）及其品類統計；批次模式預設 dryRun，試刪後回滾。",
         inputSchema: {
             type: "object",
             properties: {
-                elementId: { type: "number", description: "要刪除的元素 ID" },
+                elementId: { type: "number", description: "要刪除的元素 ID（單一）" },
+                elementIds: { type: "array", items: { type: "number" }, minItems: 1, description: "要批次刪除的元素 ID 列表（與 elementId 擇一）" },
+                dryRun: { type: "boolean", description: "批次模式：true 時試刪後回滾，只回報會刪除什麼", default: true },
+                unpin: { type: "boolean", description: "批次模式：true 時先解除清單內元素的釘選（Pinned）再刪除；false 時釘選元素列為失敗不刪", default: false },
             },
-            required: ["elementId"],
         },
     },
     {
         name: "modify_element_parameter",
-        description: "修改 Revit 元素的參數值。",
+        description: "修改 Revit 元素的參數值。給 elementIds 時為批次模式：同一參數與值套到每個元素，預設 dryRun 試改後回滾並回報結果。",
         inputSchema: {
             type: "object",
             properties: {
-                elementId: { type: "number", description: "元素 ID" },
+                elementId: { type: "number", description: "元素 ID（單一模式）" },
+                elementIds: { type: "array", items: { type: "number" }, description: "批次模式：元素 ID 清單" },
                 parameterName: { type: "string", description: "參數名稱" },
                 value: { type: "string", description: "新的參數值" },
+                dryRun: { type: "boolean", description: "批次模式：true 時試改後回滾，只回報結果", default: true },
             },
-            required: ["elementId", "parameterName", "value"],
+            required: ["parameterName", "value"],
         },
     },
     {
@@ -104,7 +108,7 @@ export const baseTools: Tool[] = [
                 categories: {
                     type: "array",
                     items: { type: "string" },
-                    description: "要綁定的品類名稱清單: Walls, Floors, Ceilings, Windows, Doors, Materials, Roofs, CurtainPanels, Columns（同時綁 OST_Columns 與 OST_StructuralColumns）, StructuralFraming（樑）",
+                    description: "要綁定的品類名稱清單: Walls, Floors, Ceilings, Windows, Doors, Materials, Roofs, CurtainPanels, Columns（同時綁 OST_Columns 與 OST_StructuralColumns）, StructuralFraming（樑）, Rooms",
                 },
                 bindToInstance: {
                     type: "boolean",
@@ -279,6 +283,22 @@ export const baseTools: Tool[] = [
                 maxCount: { type: "number", description: "最大回傳數量 (預設 100)", default: 100 },
             },
             required: ["category"],
+        },
+    },
+    {
+        name: "copy_elements_to_levels",
+        description: "把同一樓層的一組元素（直線牆、門窗、模型群組等，帶主體的元件必須連同主體一起給）原位複製到其他樓層：依樓層標高差垂直平移，牆的底部樓層改成目標樓層並保留原底部偏移，頂部約束移到相同落差的樓層；模型群組改參考樓層並保留原偏移；還原來源牆端點的 Disallow Join 狀態與精確定位線。階段：給 phaseCreated/phaseDemolished 時統一套用（群組套到每個成員），否則每個複本（含群組成員）沿用各自來源的建立/拆除階段（CopyElements 本身不保留拆除階段）。目標樓層已有同類型同位置的元素時整批拒絕（allowOverlap 可略過）。每層逐一核對樓層、主體、定位線後才提交，任一問題整層回滾。預設 dryRun 試算後回滾。",
+        inputSchema: {
+            type: "object",
+            properties: {
+                elementIds: { type: "array", items: { type: "number" }, minItems: 1, description: "要複製的元素 ID（必須在同一樓層）" },
+                targetLevels: { type: "array", items: { type: "string" }, minItems: 1, description: "目標樓層名稱（完全相符）" },
+                phaseCreated: { type: "string", description: "選填：複本的建立階段名稱" },
+                phaseDemolished: { type: "string", description: "選填：複本的拆除階段名稱，'None' 表示不拆除" },
+                allowOverlap: { type: "boolean", description: "true 時略過目標樓層同類型同位置的重疊檢查", default: false },
+                dryRun: { type: "boolean", description: "true 時試算後回滾，不改模型", default: true },
+            },
+            required: ["elementIds", "targetLevels"],
         },
     },
     {

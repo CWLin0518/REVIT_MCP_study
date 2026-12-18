@@ -156,6 +156,37 @@ export const roomTools: Tool[] = [
         },
     },
     {
+        name: "create_rooms_in_empty_regions",
+        description: "Place a Room in every enclosed region of a floor plan's level that has no room yet, using that view's phase (Document.PlanTopology circuits; a circuit is skipped if a room already exists there in that phase, or if it is smaller than minAreaM2). Each new room gets roomName and an automatic number. Revit's automatic room tags (which it drops into some plan view of that level, not necessarily this one) are removed; place tags with tag_rooms_in_view. dryRun=true (default) only lists the circuits. Writes run in one transaction (Ctrl+Z reverts).",
+        inputSchema: {
+            type: "object",
+            properties: {
+                viewId: { type: "number", description: "Floor plan view ElementId (its level and phase are used)." },
+                viewName: { type: "string", description: "Floor plan view name (exact), if viewId is not given." },
+                roomName: { type: "string", description: "Name for every new room, e.g. 寢室." },
+                minAreaM2: { type: "number", description: "Skip enclosed regions smaller than this (m²). Default 1.", default: 1 },
+                dryRun: { type: "boolean", description: "true: report only, do not create rooms.", default: true },
+            },
+            required: ["roomName"],
+        },
+    },
+    {
+        name: "tag_rooms_in_view",
+        description: "Place a room tag at each room's location point in a plan view. Rooms: roomIds, or every placed room on the view's level in the view's phase. Rooms already tagged in that view are skipped (skipTagged). Tag type: tagTypeId, else the most used room tag type in matchTagTypeFromViewId (e.g. the matching view on another floor), else Revit's default. dryRun=true (default) only lists what would be tagged. Writes run in one transaction (Ctrl+Z reverts).",
+        inputSchema: {
+            type: "object",
+            properties: {
+                viewId: { type: "number", description: "Plan view ElementId to place the tags in." },
+                viewName: { type: "string", description: "Plan view name (exact), if viewId is not given." },
+                roomIds: { type: "array", items: { type: "number" }, description: "Optional Room ElementIds; default all placed rooms on the view's level and phase." },
+                tagTypeId: { type: "number", description: "Room tag type ElementId." },
+                matchTagTypeFromViewId: { type: "number", description: "Use the most common room tag type found in this view (if tagTypeId is not given)." },
+                skipTagged: { type: "boolean", description: "Skip rooms that already have a tag in this view.", default: true },
+                dryRun: { type: "boolean", description: "true: report only, do not place tags.", default: true },
+            },
+        },
+    },
+    {
         name: "renumber_rooms_by_level",
         description: "Batch-renumber placed rooms on one level in a single Revit transaction. Sorts by room center from top to bottom, then left to right, using a configurable Y-row tolerance. Supports dry-run preview and starts from a seed such as B134.",
         inputSchema: {

@@ -35,9 +35,9 @@ These counts must be derived from source, not copied by memory.
 
 | Item | Current Count | Source of Truth |
 |---|---:|---|
-| Runtime MCP tools | 224 | `registerRevitTools()` from `MCP-Server/src/tools/index.ts` |
-| Domain SOP files | 84 | `domain/*.md` except `domain/README.md`, plus `domain/references/*.md` |
-| Claude skills | 63 | `.claude/skills/*/SKILL.md` |
+| Runtime MCP tools | 246 | `registerRevitTools()` from `MCP-Server/src/tools/index.ts` |
+| Domain SOP files | 85 | `domain/*.md` except `domain/README.md`, plus `domain/references/*.md` |
+| Claude skills | 64 | `.claude/skills/*/SKILL.md` |
 
 When these numbers change, update `CLAUDE.md`, `README.md`, `README.zh-TW.md`, `docs/DOCUMENT_AUDIENCE_INVENTORY.md`, and any public site copy that makes grand-total claims. Then run `scripts/verify-qaqc.ps1 -SkipBuild -SkipDeploy`.
 
@@ -309,12 +309,13 @@ Read the matching file before applying a workflow or calculation.
 | parking clearance, vehicle clearance, 219cm | `domain/parking-clearance-check.md` |
 | parking count, parking space review | `domain/parking-space-review.md` |
 | PDF export, DCC, PDFExportOptions | `domain/pdf-export-comparison.md` |
-| fill pattern, Revit fill pattern conversion | `domain/revit-fill-pattern-conversion.md` |
+| fill pattern, Revit fill pattern conversion, wall cut pattern, 牆剖切填充, set_wall_type_cut_patterns | `domain/revit-fill-pattern-conversion.md` |
 | partition takeoff, partition quantity | `domain/revit-partition-takeoff.md` |
 | room boundary, room boundary model | `domain/room-boundary.md` |
 | room height, 房間高度, upper limit, limit offset | `domain/room-height-limit.md` |
 | room numbering, automatic room numbering | `domain/room-numbering-workflow.md` |
 | room surface area, finish surface area | `domain/room-surface-area-review.md` |
+| interior renovation review drawings, 室裝審查, area calculation drawing, walking distance, fire compartment review, project information | `domain/interior-review-drawings.md` |
 | section numbering, auto section numbering | `domain/section-auto-numbering.md` |
 | section datum, crop box, section adjustment | `domain/section-datum-adjustment.md` |
 | sheet, viewport, titleblock, sheet management | `domain/sheet-viewport-management.md` |
@@ -324,7 +325,7 @@ Read the matching file before applying a workflow or calculation.
 | stair hidden line, stair graphics | `domain/stair-hidden-line-workflow.md` |
 | view link cleanup, 清理視圖, 隱藏連結, 關閉連結基準, link visibility | `domain/view-link-cleanup-workflow.md` |
 | local update, 本機更新, pull 後部署, 重新編譯部署, 環境專屬部署 | `domain/local-update-workflow.md` |
-| wall orientation, wall check | `domain/wall-check.md` |
+| wall orientation, wall check, finish wall openings, 完成面牆分段留空 | `domain/wall-check.md` |
 | finish schedule, 粉刷明細, material code governance, 材料代碼 | `domain/finish-schedule-governance.md` |
 | room finish parameter, 房間粉刷參數, shared parameters, 共用參數綁定, room finish schedule, 房間粉刷明細表, BatchAddRoomParams, CreateJJPRoomSchedule | `domain/room-finish-parameter-schedule.md` |
 | beam top alignment, 樑頂貼齊, slab soffit, 樓板底 | `domain/beam-slab-alignment.md` |
@@ -366,7 +367,7 @@ Meta and governance domain files:
 
 ## Skills
 
-The canonical skill catalog is the .claude/skills/ directory itself (63 skills; count table above is the gate).
+The canonical skill catalog is the .claude/skills/ directory itself (64 skills; count table above is the gate).
 
 Use the smallest relevant skill set. If a skill and a domain file conflict on the method, the domain file wins.
 

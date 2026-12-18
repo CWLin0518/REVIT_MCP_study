@@ -1,6 +1,50 @@
 import { Tool } from "@modelcontextprotocol/sdk/types.js";
 
+const number = { type: "number" };
+const id = { type: "integer", minimum: 1 };
+const key = { type: "string", minLength: 1, description: "同一視圖內唯一且可重複使用的標註識別字" };
+const point = {
+    type: "object", additionalProperties: false,
+    description: "相對 View.Origin 的模型毫米，u 向視圖右方，v 向視圖上方",
+    properties: { u: number, v: number }, required: ["u", "v"],
+};
+const face = {
+    type: "object", additionalProperties: false,
+    description: "主模型元素及位於目標平面上的一點，使用 Revit 內部 XYZ 座標（mm）",
+    properties: { elementId: id, x: number, y: number, z: number },
+    required: ["elementId", "x", "y", "z"],
+};
+
 export const dimensionTools: Tool[] = [
+    {
+        name: "batch_annotate_sections",
+        description: "單次交易批量建立多張剖面或立面的原生文字引線及線性／連續尺寸。材料文字左端對齊請給同一欄相同的 u，斜引線為 45°，side 為文字相對於標的的位置。尺寸依模型參照量測。重送相同 key 及內容會沿用既有標註。任一項失敗則整批回滾。",
+        inputSchema: {
+            type: "object", additionalProperties: false, required: ["views"],
+            properties: {
+                views: { type: "array", minItems: 1, items: {
+                    type: "object", additionalProperties: false, required: ["viewId"],
+                    properties: {
+                        viewId: id,
+                        notes: { type: "array", items: {
+                            type: "object", additionalProperties: false,
+                            properties: { key, text: { type: "string", minLength: 1 }, position: point,
+                                target: point, side: { type: "string", enum: ["left", "right"] }, textTypeId: id },
+                            required: ["key", "text", "position", "target", "side"],
+                        } },
+                        dimensions: { type: "array", items: {
+                            type: "object", additionalProperties: false,
+                            properties: { key, axis: { type: "string", enum: ["u", "v"] }, position: point, dimensionTypeId: id,
+                                references: { type: "array", minItems: 2, description: "依尺寸順序給定兩個以上模型參照。可用 Revit stable representation 或元素加面上點。", items: {
+                                    oneOf: [{ type: "string", minLength: 1 }, face],
+                                } } },
+                            required: ["key", "axis", "position", "references"],
+                        } },
+                    },
+                } },
+            },
+        },
+    },
     {
         name: "create_dimension_by_ray",
         description: "使用射線偵測 (Ray-Casting) 建立尺寸標註。從指定原點向正反方向發射射線，偵測牆面並建立標註。",

@@ -55,6 +55,24 @@ export const sheetTools: Tool[] = [
         },
     },
     {
+        name: "place_views_on_sheet",
+        description: "將模型視圖（剖面、立面、平面等）放置到指定圖紙上，依 viewIds 順序在圖框範圍內由左至右等分排列、垂直置中。視圖若已放在其他圖紙會回報失敗。",
+        inputSchema: {
+            type: "object",
+            properties: {
+                sheetId: { type: "number", description: "圖紙的 Element ID" },
+                scheduleLeftMm: { type: "number", description: "明細表定位點距圖框左緣 mm，逐張放置。" },
+                scheduleTopMm: { type: "number", description: "明細表定位點距圖框上緣 mm。" },
+                viewIds: {
+                    type: "array",
+                    items: { type: "number" },
+                    description: "要放置的視圖 Element ID，依左到右順序",
+                },
+            },
+            required: ["sheetId", "viewIds"],
+        },
+    },
+    {
         name: "arrange_viewports_on_sheet",
         description: "依指定順序排列圖紙上的視埠（僅限 DraftingView）。支援水平或垂直排列，邊緣對齊（edge-to-edge）。第一個視埠的位置作為錨點。可用 viewNames（view 名稱陣列）或 viewportIds（視埠 ID 陣列）指定順序，二擇一。",
         inputSchema: {

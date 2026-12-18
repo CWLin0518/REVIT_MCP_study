@@ -180,7 +180,7 @@ namespace RevitMCP.Core
                 return new { Success = false, Error = "缺少 results 參數" };
 
             int colored = 0;
-            using (var tx = new Transaction(doc, "偵煙探測器上色"))
+            using (var tx = TransactionHelper.Begin(doc, "偵煙探測器上色"))
             {
                 tx.Start();
                 foreach (var item in resultsToken)

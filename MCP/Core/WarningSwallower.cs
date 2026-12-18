@@ -28,6 +28,7 @@ namespace RevitMCP.Core
             {
                 if (f.GetSeverity() == FailureSeverity.Warning)
                 {
+                    SuppressedWarningLog.Record(a, f, nameof(WarningSwallower));
                     a.DeleteWarning(f);
                 }
             }

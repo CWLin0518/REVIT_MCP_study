@@ -199,7 +199,7 @@ namespace RevitMCP.Core
             var diagonalBeams = beams.Where(b => !b.IsXAligned && !b.IsYAligned).ToList();
             var usedLabelKeys = new HashSet<string>(); // C# 端維護：已配對的標籤座標 key
 
-            using (var tr = new Transaction(doc, "從DWG建立結構樑"))
+            using (var tr = TransactionHelper.Begin(doc, "從DWG建立結構樑"))
             {
                 tr.Start();
                 if (!baseSym.IsActive) { baseSym.Activate(); doc.Regenerate(); }

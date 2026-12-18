@@ -655,7 +655,7 @@ namespace RevitMCP.Core
                     .Cast<TextNoteType>()
                     .FirstOrDefault();
 
-                using (Transaction trans = new Transaction(doc, "排煙檢討四向立面"))
+                using (Transaction trans = TransactionHelper.Begin(doc, "排煙檢討四向立面"))
                 {
                     trans.Start();
 
@@ -1079,7 +1079,7 @@ namespace RevitMCP.Core
                 View activeView = _uiApp.ActiveUIDocument.ActiveView;
                 ElementId solidPatternId = GetSolidFillPatternId(doc);
 
-                using (Transaction trans = new Transaction(doc, "無開口樓層檢討上色"))
+                using (Transaction trans = TransactionHelper.Begin(doc, "無開口樓層檢討上色"))
                 {
                     trans.Start();
                     foreach (var (elementId, isEffective) in colorizeList)
@@ -1207,7 +1207,7 @@ namespace RevitMCP.Core
             sectionBox.Max = new XYZ(halfLength, wallHeight + topMargin, wall.Width + 2.0);
 
             IdType viewIdResult;
-            using (Transaction trans = new Transaction(doc, "建立排煙檢討剖面"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "建立排煙檢討剖面"))
             {
                 trans.Start();
 
@@ -1257,7 +1257,7 @@ namespace RevitMCP.Core
 
             var createdLines = new List<object>();
 
-            using (Transaction trans = new Transaction(doc, "繪製詳圖線"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "繪製詳圖線"))
             {
                 trans.Start();
 
@@ -1372,7 +1372,7 @@ namespace RevitMCP.Core
             }
 
             IdType regionId;
-            using (Transaction trans = new Transaction(doc, "建立填充區域"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "建立填充區域"))
             {
                 trans.Start();
 
@@ -1423,24 +1423,41 @@ namespace RevitMCP.Core
             View view = doc.GetElement(new ElementId(viewId)) as View;
             if (view == null) throw new Exception($"找不到視圖 ID: {viewId}");
 
-            // 取得或建立文字類型
-            TextNoteType textType = new FilteredElementCollector(doc)
-                .OfClass(typeof(TextNoteType))
-                .Cast<TextNoteType>()
-                .FirstOrDefault();
+            // 文字類型：textNoteTypeId / textNoteTypeName（室裝審查擴充）；未指定時沿用原行為（第一個 TextNoteType）
+            var warnings = new List<string>();
+            IdType? typeIdParam = parameters["textNoteTypeId"]?.Value<IdType>();
+            string typeNameParam = parameters["textNoteTypeName"]?.Value<string>();
+            TextNoteType textType;
+            if ((typeIdParam.HasValue && typeIdParam.Value != 0) || !string.IsNullOrWhiteSpace(typeNameParam))
+            {
+                textType = ResolveTextNoteType(doc, typeIdParam, typeNameParam, warnings);
+            }
+            else
+            {
+                textType = new FilteredElementCollector(doc)
+                    .OfClass(typeof(TextNoteType))
+                    .Cast<TextNoteType>()
+                    .FirstOrDefault();
+            }
 
             if (textType == null)
                 throw new Exception("找不到文字標註類型");
 
+            double rotationDeg = parameters["rotationDeg"]?.Value<double>() ?? 0;
+            HorizontalTextAlignment hAlign = ParseHAlign(parameters["horizontalAlignment"]?.Value<string>());
+            // 計算式慣用 \n 換行；Revit TextNote 以 \r 為段落分隔
+            text = text.Replace("\r\n", "\r").Replace("\n", "\r");
+
             IdType textNoteId;
-            using (Transaction trans = new Transaction(doc, "建立文字標註"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "建立文字標註"))
             {
                 trans.Start();
 
                 TextNoteOptions options = new TextNoteOptions
                 {
                     TypeId = textType.Id,
-                    HorizontalAlignment = HorizontalTextAlignment.Left
+                    HorizontalAlignment = hAlign,
+                    Rotation = rotationDeg * Math.PI / 180.0
                 };
 
                 TextNote textNote = TextNote.Create(doc, view.Id, new XYZ(x, y, 0), text, options);
@@ -1453,7 +1470,9 @@ namespace RevitMCP.Core
             {
                 ElementId = textNoteId,
                 ViewId = viewId,
-                Text = text
+                Text = text.Replace("\r", "\n"),
+                TextNoteType = textType.Name,
+                Warnings = warnings
             };
         }
 

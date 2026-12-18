@@ -104,7 +104,7 @@ namespace RevitMCP.Core
             var createdViews = new List<object>();
             int groupIdx = 0;
 
-            using (var tx = new Transaction(doc, "建立牆面套管剖面"))
+            using (var tx = TransactionHelper.Begin(doc, "建立牆面套管剖面"))
             {
                 tx.Start();
                 foreach (var group in groups)
@@ -742,7 +742,7 @@ namespace RevitMCP.Core
             var skippedWalls = new List<PsSkipInfo>();
             int seqCounter   = 1; // 流水號計數器
 
-            using (var tx = new Transaction(doc, "批次建立牆面套管剖面"))
+            using (var tx = TransactionHelper.Begin(doc, "批次建立牆面套管剖面"))
             {
                 tx.Start();
 

@@ -124,7 +124,7 @@ namespace RevitMCP.Core
 
             if (!dryRun && plans.Count > 0)
             {
-                using (Transaction trans = new Transaction(doc, "Remap room finish codes"))
+                using (Transaction trans = TransactionHelper.Begin(doc, "Remap room finish codes"))
                 {
                     trans.Start();
 
@@ -269,7 +269,7 @@ namespace RevitMCP.Core
             int appliedCount = 0;
             if (apply)
             {
-                using (Transaction trans = new Transaction(doc, "同步房間天花板塗層"))
+                using (Transaction trans = TransactionHelper.Begin(doc, "同步房間天花板塗層"))
                 {
                     trans.Start();
 

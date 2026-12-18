@@ -175,7 +175,7 @@ namespace RevitMCP.Core
             ApplyUnitOverride(units, parameters, "slope", SpecTypeId.PipingSlope, _pipeSlopeUnitMap, applied);
 
             // 4) 套用（全案性，單一 Transaction）
-            using (Transaction t = new Transaction(doc, "Set Project Units"))
+            using (Transaction t = TransactionHelper.Begin(doc, "Set Project Units"))
             {
                 t.Start();
                 doc.SetUnits(units);

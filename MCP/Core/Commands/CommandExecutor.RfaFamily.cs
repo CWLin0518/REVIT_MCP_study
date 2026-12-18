@@ -513,7 +513,7 @@ namespace RevitMCP.Core
             var created = new List<object>();
             var skipped = new List<object>();
 
-            using (var t = new Transaction(doc, "MCP: rfa_create_reference_plane"))
+            using (var t = TransactionHelper.Begin(doc, "MCP: rfa_create_reference_plane"))
             {
                 t.Start();
                 foreach (JObject p in planes.OfType<JObject>())
@@ -809,7 +809,7 @@ namespace RevitMCP.Core
 
             // 共用參數檔需涵蓋整個 Transaction（含 Commit）後才還原，見 RfaSharedParamSource 說明（CommandExecutor.RfaFamily9.cs）
             using (var sharedSource = new RfaSharedParamSource(doc.Application, sharedFile))
-            using (var t = new Transaction(doc, "MCP: rfa_add_parameter"))
+            using (var t = TransactionHelper.Begin(doc, "MCP: rfa_add_parameter"))
             {
                 t.Start();
                 foreach (JObject p in list.OfType<JObject>())

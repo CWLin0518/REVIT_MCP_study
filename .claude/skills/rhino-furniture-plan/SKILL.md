@@ -63,7 +63,7 @@ Read `polylines` from the JSON and call `rfa_create_symbolic_line` once with `ho
 
 ### 6. Save and report
 
-`rfa_save_as` (or keep the path from step 4). Report: family path, outer/inner line counts, total segments, plan size, and any parts merged as hidden.
+Before reporting, run the independent verification in `domain/rfa-family-authoring.md` section 10 (a fresh `rfa-family-verifier` subagent; when called from `rfa-generate`, its Step 5 covers this). `rfa_save_as` (or keep the path from step 4). Report: family path, outer/inner line counts, total segments, plan size, any parts merged as hidden, and the verifier's verdict.
 
 ## 工具
 

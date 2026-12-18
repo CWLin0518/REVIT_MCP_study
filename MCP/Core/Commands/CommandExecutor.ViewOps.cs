@@ -45,7 +45,7 @@ namespace RevitMCP.Core
             if (view == null)
                 throw new Exception($"找不到視圖 ID: {viewId}，且無法對應到同名的視圖物件");
 
-            using (Transaction trans = new Transaction(doc, "重新命名視圖"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "重新命名視圖"))
             {
                 trans.Start();
                 view.Name = newName;
@@ -77,7 +77,7 @@ namespace RevitMCP.Core
             var processedViews = new List<string>();
             var errors = new List<string>();
 
-            using (Transaction trans = new Transaction(doc, "自動調整剖面基準線"))
+            using (Transaction trans = TransactionHelper.Begin(doc, "自動調整剖面基準線"))
             {
                 trans.Start();
 

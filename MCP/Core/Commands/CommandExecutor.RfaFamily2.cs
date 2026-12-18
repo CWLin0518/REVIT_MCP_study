@@ -270,7 +270,7 @@ namespace RevitMCP.Core
             var aligned = new List<object>();
             var failed = new List<object>();
 
-            using (var t = new Transaction(doc, "MCP: rfa_align_to_reference_plane"))
+            using (var t = TransactionHelper.Begin(doc, "MCP: rfa_align_to_reference_plane"))
             {
                 t.Start();
                 foreach (string name in names)
@@ -372,7 +372,7 @@ namespace RevitMCP.Core
             bool isSolid = parameters["isSolid"]?.Value<bool>() ?? true;
             var warnings = new List<string>();
 
-            using (var t = new Transaction(doc, "MCP: rfa_create_sweep"))
+            using (var t = TransactionHelper.Begin(doc, "MCP: rfa_create_sweep"))
             {
                 t.Start();
                 var path = new CurveArray();
