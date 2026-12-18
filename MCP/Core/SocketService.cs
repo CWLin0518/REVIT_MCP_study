@@ -132,6 +132,16 @@ namespace RevitMCP.Core
 
                 Logger.Info($"WebSocket 伺服器已啟動 - 監聽: {_settings.Host}:{_settings.Port}");
 
+                try
+                {
+                    ControlEndpoint.RotateToken();
+                }
+                catch (Exception tokenEx)
+                {
+                    // token 寫不出去只影響控制端點（會一律回 401），不影響 MCP 本身。
+                    Logger.Error("[Control] 寫入 control.token 失敗", tokenEx);
+                }
+
                 // 在背景執行緒中等待連線
                 _ = Task.Run(async () => await AcceptConnectionsAsync(_cancellationTokenSource.Token));
 
@@ -218,6 +228,12 @@ namespace RevitMCP.Core
 
                         // 在獨立任務中處理訊息，不要阻塞接受連線的迴圈
                         _ = Task.Run(async () => await ReceiveMessagesAsync(wsContext.WebSocket, cancellationToken));
+                    }
+                    else if (ControlEndpoint.IsControlRequest(context.Request))
+                    {
+                        // 控制面（scripts/revit-control.ps1）：不經獨占鎖，Origin／token 檢查在 HandleAsync 內。
+                        // 在獨立任務處理——prepare-restart 會等 ExternalEvent，不能卡住 accept loop。
+                        _ = Task.Run(async () => await ControlEndpoint.HandleAsync(context, this));
                     }
                     else
                     {

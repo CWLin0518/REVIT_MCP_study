@@ -39,7 +39,7 @@ These counts must be derived from source, not copied by memory.
 |---|---:|---|
 | Runtime MCP tools | 328 | `registerRevitTools()` from `MCP-Server/src/tools/index.ts` |
 | Domain SOP files | 124 | `domain/*.md` except `domain/README.md`, plus `domain/references/*.md` |
-| Claude skills | 73 | `.claude/skills/*/SKILL.md` |
+| Claude skills | 75 | `.claude/skills/*/SKILL.md` |
 
 When these numbers change, update `CLAUDE.md`, `README.md`, `README.zh-TW.md`, `docs/DOCUMENT_AUDIENCE_INVENTORY.md`, and any public site copy that makes grand-total claims. Then run `scripts/verify-qaqc.ps1 -SkipBuild -SkipDeploy`.
 
@@ -79,8 +79,11 @@ The Revit-side WebSocket service (`MCP/Core/SocketService.cs`) holds an exclusiv
 - Do not advise users to run two MCP-connected AI clients against the same Revit session.
 - To hand the connection to another client, use the "切換/釋放連線" (Switch/Release Connection) ribbon button — it releases the current connection so the next reconnecting client can take the lock. Because WebSocket connections are anonymous at the transport level, the switch accepts whoever reconnects first, not a guaranteed named target.
 - The "MCP 設定" dialog shows which client currently holds the lock (e.g. `claude-code`, `claude-ai`), sourced from the MCP `clientInfo.name` the Node server forwards as a `?client=` query parameter; older or anonymous clients fall back to endpoint or "unknown".
+- The same listener serves an out-of-band **control endpoint** (`/control/status|release|prepare-restart`, `MCP/Core/ControlEndpoint.cs`) that bypasses the exclusive lock so an agent can recover when MCP itself is unusable. It requires the `X-RevitMCP-Control-Token` header (value rewritten to `%APPDATA%\RevitMCP\control.token` on every service start) and rejects any request carrying `Origin`. It runs no modeling commands, but `prepare-restart` saves every open document and closes Revit (it refuses when any document has unsaved changes it cannot save, and cancels the exit if anything is modified after saving). Call it only through `scripts/revit-control.ps1` / `scripts/revit-dev-cycle.ps1` (skill `revit-dev-cycle`), never with ad hoc HTTP.
 - `ServiceSettings.ExclusiveLock` (default `true`) is the escape hatch that reverts to the legacy clobber behavior if disabled.
 - If a connection misbehaves, the reset path is: use the ribbon's switch/release button, or restart the MCP service from the Revit ribbon.
+
+When running `scripts/revit-dev-cycle.ps1`, use the default 90-second close timeout unless the user specifies otherwise. Do not pass `-NoKill` by default. After timeout, the script force-stops only the same Revit PID with `allClean: true` in phase `exiting` or `exit-stalled`. Never bypass this check.
 
 ## Personal Vault Protection
 
@@ -116,6 +119,9 @@ If pulling the 2026-07-17 cleanup commit fails with "local changes would be over
 | `MCP/Core/CommandExecutor.cs` | Main command dispatcher |
 | `MCP/Core/Commands/*.cs` | Command modules split by workflow area |
 | `MCP/Core/RevitCompatibility.cs` | Cross-version `ElementId` helpers |
+| `MCP/Core/ControlEndpoint.cs` | Token-gated HTTP control plane on the MCP listener (status / release / prepare-restart); not an MCP tool and runs no modeling commands, but prepare-restart saves documents and closes Revit |
+| `MCP/Core/DevCycleService.cs` | Dev-cycle Revit side: saves all documents (workshared local = local save, no sync), writes `restart-session.json`, posts ExitRevit; on next start reopens those files and starts the MCP service silently; logs every dialog to `dialog-log.jsonl` |
+| `scripts/revit-dev-cycle.ps1` | Save → close → build → deploy → reopen → reconnect orchestrator (skill `revit-dev-cycle`); helpers in `scripts/revit-automation.psm1`, `scripts/revit-control.ps1`, `scripts/revit-dialog.ps1` (UI Automation) |
 | `MCP/UI/CameraManagerPaneProvider.cs` | `IDockablePaneProvider` for the camera-manager pane. The pane's `FrameworkElement` must be constructed in `OnStartup` — Revit never rebuilds that instance after `RegisterDockablePane` |
 | `MCP/UI/CameraManagerPanelControl.cs` | The pane itself: WPF built in code, no XAML. Styling comes only from `MCP/UI/CameraManagerTheme.cs` (every container needs an explicit `Background`; the pane host paints black behind a transparent one) |
 | `MCP/Core/CameraManagerEventQueue.cs` | FIFO `ExternalEvent` queue used **only** by the pane. Deliberately separate from `ExternalEventManager`, whose single `_action` field would drop queued pane work |
@@ -398,7 +404,7 @@ Meta and governance domain files:
 
 ## Skills
 
-The canonical skill catalog is the .claude/skills/ directory itself (73 skills; count table above is the gate).
+The canonical skill catalog is the .claude/skills/ directory itself (75 skills; count table above is the gate).
 
 Use the smallest relevant skill set. If a skill and a domain file conflict on the method, the domain file wins.
 

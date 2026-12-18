@@ -156,6 +156,10 @@ namespace RevitMCP
                 // ExternalEventManager 的單一 _action 欄位，見 CameraManagerEventQueue 註解）。
                 CameraManagerEventQueue.Initialize();
 
+                // 開發循環（scripts/revit-dev-cycle.ps1）：對話框記錄、排程關閉、重啟後還原文件並自動啟動服務。
+                // 必須在 ExternalEventManager 之後（還原走 ExternalEvent）。
+                DevCycleService.Initialize(application);
+
                 // 註冊相機管理停靠面板（固定 GUID，見 CameraManagerPaneProvider）。
                 // FrameworkElement 實例必須在這裡（OnStartup，Revit 主執行緒）建立好，
                 // RegisterDockablePane 之後不會再重新建立這個實例。
@@ -209,9 +213,13 @@ namespace RevitMCP
 
                 Logger.Info("RevitMCP Plugin 已成功載入");
 
-                TaskDialog.Show("RevitMCP", 
-                    "RevitMCP Plugin 已載入\n\n" +
-                    "請點擊「MCP 服務 (開/關)」按鈕來啟用 AI 控制功能");
+                // dev-cycle 重啟還原中：不跳這個 modal（會擋住自動開檔與服務啟動，需要有人去按）。
+                if (!DevCycleService.IsRestoringSession)
+                {
+                    TaskDialog.Show("RevitMCP",
+                        "RevitMCP Plugin 已載入\n\n" +
+                        "請點擊「MCP 服務 (開/關)」按鈕來啟用 AI 控制功能");
+                }
                 
                 return Result.Succeeded;
             }
@@ -245,6 +253,7 @@ namespace RevitMCP
                     application.ControlledApplication.DocumentSavingAs -= OnAgentDocumentSavingAs;
                     application.ControlledApplication.DocumentSavedAs -= OnAgentDocumentSavedAs;
                     application.Idling -= OnAgentIdling;
+                    DevCycleService.Shutdown(application);
                 }
                 catch (Exception ex)
                 {

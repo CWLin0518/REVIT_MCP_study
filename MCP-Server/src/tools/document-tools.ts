@@ -22,6 +22,10 @@ export const documentTools: Tool[] = [
                 detachFromCentral: {
                     type: "boolean",
                     description: "是否從中央模型卸離並保留工作集；預設為 false。"
+                },
+                createNewLocalAt: {
+                    type: "string",
+                    description: "選填。filePath 為中央檔時，先在此路徑建立新的 local 檔再開啟該 local（不開啟、不寫入中央檔）。目標檔已存在時會失敗。不可與 detachFromCentral 同時使用。"
                 }
             },
             required: ["filePath"]

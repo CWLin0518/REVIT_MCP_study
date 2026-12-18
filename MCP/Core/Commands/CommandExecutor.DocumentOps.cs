@@ -26,7 +26,7 @@ namespace RevitMCP.Core
                 {
                     Title = doc.Title,
                     PathName = doc.PathName,
-                    IsActive = ReferenceEquals(doc, activeDocument),
+                    IsActive = activeDocument != null && doc.Equals(activeDocument),
                     IsFamilyDocument = doc.IsFamilyDocument,
                     IsWorkshared = doc.IsWorkshared,
                     IsModified = doc.IsModified
@@ -52,6 +52,26 @@ namespace RevitMCP.Core
             if (!File.Exists(filePath))
                 throw new Exception($"找不到要開啟的 Revit 文件：{filePath}");
 
+            // 選填：由中央檔建立新的 local 檔，再開啟那個 local（不開中央檔本身、不寫入中央檔）。
+            string createNewLocalAt = parameters["createNewLocalAt"]?.Value<string>();
+            bool createdLocal = false;
+            if (!string.IsNullOrWhiteSpace(createNewLocalAt))
+            {
+                if (detachFromCentral)
+                    throw new Exception("createNewLocalAt 與 detachFromCentral 不能同時使用。");
+                BasicFileInfo info = BasicFileInfo.Extract(filePath);
+                if (!info.IsWorkshared || !info.IsCentral)
+                    throw new Exception($"createNewLocalAt 只能用在中央檔；「{filePath}」不是中央檔。");
+                if (File.Exists(createNewLocalAt))
+                    throw new Exception($"local 檔已存在：{createNewLocalAt}。請直接用 filePath 開啟它，或換一個路徑。");
+
+                WorksharingUtils.CreateNewLocal(
+                    ModelPathUtils.ConvertUserVisiblePathToModelPath(filePath),
+                    ModelPathUtils.ConvertUserVisiblePathToModelPath(createNewLocalAt));
+                filePath = createNewLocalAt;
+                createdLocal = true;
+            }
+
             Document activeDocument = _uiApp.ActiveUIDocument?.Document;
             foreach (Document document in _uiApp.Application.Documents)
             {
@@ -61,7 +81,7 @@ namespace RevitMCP.Core
                     {
                         Success = true,
                         AlreadyOpen = true,
-                        IsActive = ReferenceEquals(document, activeDocument),
+                        IsActive = activeDocument != null && document.Equals(activeDocument),
                         Title = document.Title,
                         Message = "文件已在目前 Revit 進程中開啟。Revit API 無法用程式切換已開啟文件的作用視窗，請使用者手動點選該文件視窗。"
                     };
@@ -82,9 +102,10 @@ namespace RevitMCP.Core
             {
                 Success = true,
                 AlreadyOpen = false,
+                CreatedLocal = createdLocal,
                 Title = openedDocument.Title,
                 PathName = openedDocument.PathName,
-                IsActive = ReferenceEquals(openedDocument, _uiApp.ActiveUIDocument?.Document),
+                IsActive = openedDocument.Equals(_uiApp.ActiveUIDocument?.Document),
                 Message = "已開啟並設為作用文件。"
             };
         }
@@ -203,7 +224,7 @@ namespace RevitMCP.Core
                 throw new Exception($"「{documentTitle}」是連結文件，無法用此工具直接關閉；連結文件會隨宿主文件一併關閉，若需重新載入請改用 reload_links，或在宿主文件的連結管理中處理。");
 
             Document activeDocument = _uiApp.ActiveUIDocument?.Document;
-            if (ReferenceEquals(document, activeDocument))
+            if (activeDocument != null && document.Equals(activeDocument))
                 throw new Exception($"「{documentTitle}」是目前作用中的文件，Revit API 無法關閉作用文件（Document.Close 對作用文件會擲例外）。請先用 open_document 開啟或切換至另一份文件，或請使用者手動切換視窗後再重試關閉。");
 
             bool saved = false;

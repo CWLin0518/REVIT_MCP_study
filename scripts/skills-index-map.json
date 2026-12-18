@@ -1228,6 +1228,42 @@
         "purpose": "數量就地更新活頁簿",
         "domain": "revit-excel-workbook-update"
       }
+    },
+    "revit-dev-cycle": {
+      "group": "E",
+      "desc": "自動化外掛開發循環：存檔所有開啟中的 Revit 文件（協作 local 檔只存本機、不與中央同步）→ 關閉 Revit → 建置 → 部署 → 重新開啟同一批檔案並自動啟動 MCP 服務 → 重新連線；MCP 工具清單變更時開新終端機接手。也負責在連不上 MCP（409）時釋放被其他客戶端佔住的連線，並以 UI Automation 處理已知安全的 Revit 對話框。",
+      "triggers": [
+        "重新部署",
+        "重啟 Revit",
+        "釋放連線",
+        "409",
+        "dev cycle"
+      ],
+      "domains": [
+        "deployment-guide.html"
+      ],
+      "quick": {
+        "purpose": "存檔→關閉→部署→重開→連線",
+        "domain": "(deployment-guide)"
+      }
+    },
+    "revit-dialog-handler": {
+      "group": "E",
+      "desc": "Revit 跳出對話框擋住作業時，讀取標題、內容與按鈕，依當前任務判斷該按哪個鍵並自行點選、確認視窗關閉後接續原步驟。會同步中央檔、改變元素所有權、放棄未存修改、永久信任增益集、刪除幾何、覆寫或升級檔案、涉及授權或帳密，或意思不明確的選項，一律停下來問使用者。",
+      "triggers": [
+        "Revit 對話框",
+        "視窗卡住",
+        "自動點選",
+        "dialog",
+        "TaskDialog"
+      ],
+      "domains": [
+        "tool-capability-boundary"
+      ],
+      "quick": {
+        "purpose": "Revit 對話框判斷與自動點選",
+        "domain": "tool-capability-boundary"
+      }
     }
   },
   "quickOrder": [
@@ -1279,6 +1315,8 @@
     "finish-schedule-governance",
     "build-revit",
     "deploy-addon",
+    "revit-dev-cycle",
+    "revit-dialog-handler",
     "claude-md-sync",
     "loop-up",
     "hj-pr-proposal",
